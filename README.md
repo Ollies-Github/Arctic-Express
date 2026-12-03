@@ -11,3 +11,9 @@ For live chat, set `ANTHROPIC_API_KEY` in the server environment or in the local
 Try “Find ON-Harmony T1 scans on scanner software 5.6.1.1.” Then ask “Only keep participants scanned on both versions.” For a nonmedical example, ask “Which train 265 arrivals at Rovaniemi were more than 15 minutes late for December 2025 departures?”
 
 [Setup, Keenable and Creem integrations, and data credits](explorer/README.md)
+
+## Dataset Builder
+
+Run `python3 app.py` from the repository root and open [Dataset Builder](http://127.0.0.1:8765/). It imports matching dataset records, reviews them with Claude, and uses Keenable to fill compatible gaps before exporting JSONL.
+
+[Setup, budgets, and export format](DATASET_BUILDER.md)

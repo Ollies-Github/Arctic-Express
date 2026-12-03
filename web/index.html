@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Dataset Builder</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>Dataset Builder</span>
+    </div>
+    <div class="services">Keenable + Claude</div>
+  </header>
+  <main>
+    <section class="intro">
+      <h1>Build a dataset from a brief.</h1>
+      <p>Combine existing data, check it against your brief, then fill gaps from the public web.</p>
+    </section>
+    <div class="layout">
+      <section class="brief-panel" aria-labelledby="brief-heading">
+        <div class="panel-top">
+          <h2 id="brief-heading">Dataset conversation</h2>
+          <button type="button" class="secondary" id="new-conversation" hidden>New conversation</button>
+        </div>
+        <ol id="conversation" class="conversation" aria-label="Dataset messages" aria-live="polite" hidden></ol>
+        <form id="build-form">
+          <label class="sr-only" for="brief">Describe or refine the dataset</label>
+          <textarea id="brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What data do you need?"></textarea>
+          <div class="examples" aria-label="Example prompts">
+            <button type="button" class="example" data-example="math">Merge math datasets</button>
+            <button type="button" class="example" data-example="nike">Try Nike sentiment</button>
+            <button type="button" class="example" data-example="gdal">Try GDAL repair</button>
+            <button type="button" class="example" data-example="historical">Compare 2022 and 2026</button>
+            <button type="button" class="example" data-example="python">Try Python iterators</button>
+          </div>
+          <div class="controls">
+            <div class="limits">
+              <label for="row-count">Max rows <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required></label>
+              <label for="keenable-budget">Keenable budget (USD) <input id="keenable-budget" name="keenable_budget" type="number" value="0.90" min="0" max="1000" step="0.01" required></label>
+              <label for="claude-budget">Claude budget (USD) <input id="claude-budget" name="claude_budget" type="number" value="0.10" min="0" max="1000" step="0.01" required></label>
+            </div>
+            <button id="submit" class="primary" type="submit">Build dataset</button>
+          </div>
+        </form>
+        <p class="format-note">Keenable covers search and page fetches. Claude covers generation. A build stops when either estimated budget is reached.</p>
+      </section>
+
+      <section class="run-panel" aria-labelledby="run-heading">
+        <div class="panel-top">
+          <h2 id="run-heading">Build activity</h2>
+          <span id="status" class="status">Ready</span>
+        </div>
+        <ol class="stages" aria-label="Build stages">
+          <li data-stage="search">Find</li>
+          <li data-stage="fetch">Read</li>
+          <li data-stage="generate">Generate</li>
+          <li data-stage="validate">Validate</li>
+        </ol>
+        <p id="activity" class="activity" role="status">Describe the dataset to start a build.</p>
+        <ul id="sources" class="sources" aria-label="Source pages"></ul>
+      </section>
+    </div>
+
+    <section class="output" aria-labelledby="output-heading">
+      <div class="panel-top">
+        <div>
+          <h2 id="output-heading">Dataset preview</h2>
+          <p id="counts">Validated rows will appear here.</p>
+        </div>
+        <div id="downloads" class="downloads" hidden>
+          <a id="manifest-link" class="secondary" download>Manifest</a>
+          <a id="dataset-link" class="primary" download>Download JSONL</a>
+        </div>
+      </div>
+      <div id="output-rows" class="output-rows"></div>
+    </section>
+  </main>
+</body>
+</html>

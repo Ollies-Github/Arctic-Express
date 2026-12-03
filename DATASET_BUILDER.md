@@ -1,0 +1,61 @@
+# Dataset Builder
+
+Turn a brief into a dataset with the records and their provenance. The browser
+shows existing dataset imports, Claude review, and any web research needed
+to fill gaps. After an export, send a follow-up such as “Make it 20 rows” or
+“Only negative examples” to refine that dataset.
+
+## Run locally
+
+Use Python 3.11 or later. Set `ANTHROPIC_API_KEY` and optionally
+`KEENABLE_API_KEY` in the server environment. On this Mac the app also accepts
+the owner-only files `~/.config/arctic-express/anthropic-key` and
+`~/.config/arctic-express/keenable-key`. Keenable uses its public endpoints
+if a key is absent.
+
+```sh
+python3 app.py
+```
+
+Open [Dataset Builder](http://127.0.0.1:8765) and run one of the example briefs.
+Each successful build writes `dataset.jsonl` and `manifest.json` under a new
+directory in `outputs/`. The row target can be up to 100,000. Large builds
+search and generate in batches, write rows to disk as they pass validation,
+and show the first 30 in the browser. Results can be smaller if evidence
+runs out or either estimated API budget is reached.
+
+The same build runs from the terminal.
+
+```sh
+python3 dataset_builder.py 'Combine grade school math word problems with answers from openai/gsm8k and ChilleD/SVAMP.' --rows 8
+```
+
+## Data and API budget
+
+The worker first looks for compatible, reusable datasets through the Hugging
+Face Hub and Dataset Viewer APIs. It reads native field values, interleaves
+matching sources, and preserves each record's license and dataset reference.
+Claude checks candidate batches against the brief before any records are copied
+into the export. If compatible data is still missing, Keenable searches the
+public web and Claude generates grounded rows for the gap.
+
+For X sentiment tasks, rows hold a paraphrased text field, sentiment, and the
+original post link. Source-linked paraphrases preserve the expressed opinion
+while respecting [X's restrictions on redistribution](https://docs.x.com/developer-terms/policy).
+The worker reuses clearly attributed indexed post excerpts and fetches page
+content when more evidence is needed.
+
+GDAL comparisons use tagged publisher releases. Other dated comparisons use
+sources published in the requested years. The manifest records the date basis.
+
+The default model is Haiku 5.5 with adaptive thinking disabled. The browser
+defaults to five requested rows, a $0.90 Keenable budget, and a $0.10 Claude
+budget. Use `--keenable-budget` and `--claude-budget` for CLI builds. The worker
+checks the provider’s remaining estimated budget before each call. Estimates
+use the standard Keenable search and fetch prices and the Claude token rates
+defined in the worker. They can differ from provider billing.
+
+Claude receives the brief and selected review fields or evidence. The exported
+data retains the full imported fields. Validation checks dates, evidence
+quotes, and duplicates. The manifest records the number of imported, reused,
+and generated rows, Claude usage, estimated spend, and why the build stopped.
