@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import release from "../lib/face-release.json";
 import { PriceFeedback } from "./price-feedback";
+import { LabNavigation } from "./lab-navigation";
+import { VolumeInspector } from "./volume-inspector";
 import "./face-release.css";
 
 const checkout = "https://www.creem.io/test/payment/prod_6p3nu2pH28O2E5Gb1Nipmr";
@@ -74,35 +76,34 @@ export function FaceRelease() {
     } finally { verificationLock.current = false; setChecking(false); }
   }
 
-  return <main className="releasePage">
-    <header><a className="homeBrand" href="/"><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</a><nav><a href="/monitor">Source monitor ↗</a><a href="/">← Workspace</a></nav></header>
-    <div className="releaseIntro">
-      <div><p className="eyeline">Haxby object viewing · OpenNeuro {release.snapshot}</p><h1>Find the scans recorded while a face was on screen.</h1>
-        <p>Ten labelled fMRI windows from one run, ready to test whether an analysis pipeline lines up images with experiment events.</p>
-        <a className="inspectLink" href="#sample">Inspect a labelled window ↓</a></div>
-      <aside className="purchase"><p className="eyeline">Dataset download</p><h2>Face stimulus windows</h2>
-        <p>10 metadata rows · JSONL · {(release.size / 1024).toFixed(1)} KiB</p>
+  const overlap=sample.events.reduce((sum,e)=>sum+e[2],0);
+  return <main className="lab releasePage"><LabNavigation active="release"/>
+    <div id="lab-content" tabIndex={-1}>
+    <div className="releaseHero" id="sample">
+      <div className="releaseLead"><p className="eyebrow">OpenNeuro · Haxby {release.snapshot}</p><h1>Face stimulus windows</h1>
+        <p>Test whether your pipeline matches a scan to the moment a face appeared on screen. Each row gives the window, the event onset and their overlap.</p>
+        <dl className="releaseFacts"><div><dt>Labelled windows</dt><dd>{release.rows.length}</dd></div><div><dt>Face events</dt><dd>{release.faceEvents}</dd></div><div><dt>Participant / run</dt><dd>1 / 01</dd></div></dl>
+        <div className="sampleInfo"><label htmlFor="releaseVolume">Inspect a labelled window</label><select id="releaseVolume" value={index} onChange={e=>setIndex(Number(e.target.value))}>
+        {release.rows.map((r,i)=><option key={r.id} value={i}>{r.id} · {time(r.start)}–{time(r.end)}</option>)}</select>
+        <div className="overlapHeading"><span>Face on screen</span><strong>{time(overlap)} overlap</strong></div>
+        <div className="overlapBar" role="img" aria-label={"Face events overlap "+time(overlap)+" within the "+time(sample.end-sample.start)+" window"}>
+          {sample.events.map(e=>{const left=Math.max(e[0],sample.start);return <i key={e[0]} style={{left:((left-sample.start)/(sample.end-sample.start)*100)+"%",width:(e[2]/(sample.end-sample.start)*100)+"%"}}/>;})}
+        </div><div className="overlapTicks"><span>{time(sample.start)}</span><span>{time(sample.end)}</span></div>
+        <p className="onsets">Face onset{sample.events.length===1?"":"s"} · {sample.events.map(e=>time(e[0])).join(" / ")}</p></div>
+        <a className="inlineAction" href="#checkout">Review the US$5 download</a>
+      </div>
+      <section className="viewer scannerShell" aria-label="Release volume inspector"><div className="viewerHeading"><div><p className="eyebrow">Participant 1 · Run 01</p><h2>Sample inspector</h2></div><i className="stackMark" aria-hidden="true"/></div>
+        <VolumeInspector index={volume} id={sample.id} start={String(sample.start)} stimulus="face"/></section>
+    </div>
+      <aside className="purchase" id="checkout"><div><p className="eyeline">Fixed dataset release</p><h2>Download the labelled rows</h2>
+        <p>10 metadata rows · JSONL · {(release.size / 1024).toFixed(1)} KiB · Publisher links included</p></div><div className="checkoutDetails">
         <p className="price"><strong>US$5</strong> <span>one time</span></p>
         <a className="creemBuy" href={checkout} data-creem-checkout="" data-creem-theme="light">
-          <svg width="15" height="15" viewBox="0 0 121 121" fill="none" aria-hidden="true"><path d="M22.1102 11C24.1187 11 25.9669 12.0982 26.9281 13.8619L51.2059 58.4106C52.5699 60.9134 55.7048 61.8368 58.2077 60.473C60.7108 59.109 61.6342 55.9742 60.2701 53.4712L41.5466 19.113C39.554 15.4566 42.2004 11 46.3645 11H103.806C107.885 11 110.539 15.2933 108.715 18.9416L65.0579 106.254C63.0356 110.298 57.2654 110.298 55.2431 106.254L11.5863 18.9416C9.76212 15.2933 12.4156 11 16.4946 11H22.1102Z" fill="currentColor"/></svg>Buy with Creem</a>
-        <small>Test checkout. No real charge.</small><a className="priceLink" href="#price-feedback">Tell us what you would pay</a>
-      </aside>
-    </div>
-
-    <section className="samplePanel" id="sample">
-      <div className="sampleInfo"><p className="eyeline">Sample inspector</p><h2>See why this window qualifies.</h2>
-        <p>Each row connects a scan window to the published onset and duration of a face presentation.</p>
-        <label htmlFor="releaseVolume">Inspect a volume</label><select id="releaseVolume" value={index} onChange={e => setIndex(Number(e.target.value))}>
-        {release.rows.map((r, i) => <option key={r.id} value={i}>{r.id} · {time(r.start)}–{time(r.end)}</option>)}</select>
-        <dl><div><dt>Scan window</dt><dd>{time(sample.start)} – {time(sample.end)}</dd></div><div><dt>Face onset{sample.events.length > 1 ? "s" : ""}</dt><dd>{sample.events.map(e => time(e[0])).join(" / ")}</dd></div>
-        <div><dt>Time overlapping a face</dt><dd>{time(sample.events.reduce((sum, e) => sum + e[2], 0))}</dd></div></dl>
-      </div>
-      <div className="sampleImage"><div role="img" aria-label={"Axial fMRI preview of " + sample.id} style={{ backgroundPosition: (volume % 11) * 10 + "% " + Math.floor(volume / 11) * 10 + "%" }}/>
-        <span>{sample.id.toUpperCase()} · AXIAL PREVIEW</span></div>
-    </section>
-
+          <svg width="15" height="15" viewBox="0 0 121 121" fill="none" aria-hidden="true"><path d="M22.1102 11C24.1187 11 25.9669 12.0982 26.9281 13.8619L51.2059 58.4106C52.5699 60.9134 55.7048 61.8368 58.2077 60.473C60.7108 59.109 61.6342 55.9742 60.2701 53.4712L41.5466 19.113C39.554 15.4566 42.2004 11 46.3645 11H103.806C107.885 11 110.539 15.2933 108.715 18.9416L65.0579 106.254C63.0356 110.298 57.2654 110.298 55.2431 106.254L11.5863 18.9416C9.76212 15.2933 12.4156 11 16.4946 11H22.1102Z" fill="currentColor"/></svg>Open Creem test checkout</a>
+        <small>Sandbox checkout · US$0 charged.</small><a className="priceLink" href="#price-feedback">Tell us what you would pay</a>
+      </div></aside>
     <div className="releaseEvidence">
-      <section><p className="eyeline">How it was made</p><h2>From two clocks to one table</h2>
+      <section><p className="eyeline">How it was made</p><h2>How the labels were joined</h2>
         <ol className="recipeList">
           <li><b>Read the experiment.</b> Keenable retrieved the <a href={release.eventsUrl}>stimulus log</a> and <a href={release.timingUrl}>scan timing</a> for participant 1, run 01.</li>
           <li><b>Match by time.</b> Compare {release.presentations} presentation events with {release.volumes} consecutive 2.5-second scan windows. Keep positive time overlaps.</li>
@@ -110,12 +111,12 @@ export function FaceRelease() {
         </ol><button disabled={checking} onClick={recheck}>{checking ? "Checking publisher files…" : "Recheck the join with Keenable"}</button>
         <p className="checkResult" role="status">{checking ? stage : verification}</p>
       </section>
-      <section><p className="eyeline">Release quality</p><h2>What you can trust</h2>
+      <section><p className="eyeline">Release quality</p><h2>Label quality</h2>
         <dl className="qualityRows"><div><dt>Repeated volume IDs</dt><dd>{release.duplicateIds}</dd></div>
         <div><dt>Rows with positive face overlap</dt><dd>{release.rows.length} / {release.rows.length}</dd></div>
         <div><dt>Rows linked to both sources</dt><dd>{release.rows.length} / {release.rows.length}</dd></div>
         <div><dt>Coverage</dt><dd>1 person · 1 run</dd></div></dl>
-        <p>Use this as a timing test. The label records what was shown on screen. Clinical outcomes and measured brain-response labels are outside its scope.</p>
+        <p>These labels record what the participant saw during the scan. Use them to test event timing.</p>
         <details><summary>Release file and publisher sources</summary>
           <p>Creem delivers <code>labelled-volumes.jsonl</code>. Each row links to the <a href={release.volumeUrl}>source scan</a> and stimulus log. The original imaging files remain on <a href={release.datasetUrl}>OpenNeuro</a>.</p>
           <small>File SHA-256</small><code className="digest">{release.sha256}</code>
@@ -135,6 +136,6 @@ export function FaceRelease() {
       <p className="receiptFoot">Rechecking the join uses a keyless fetch and zero model tokens. Creem’s US$5 is the buyer’s test price for the file.</p>
     </section>
     <PriceFeedback/>
-    <footer><span>Arctic Dataset Lab</span><a href="/">Return to workspace ↑</a></footer>
-  </main>;
+    <footer className="releaseStrip"><strong>Arctic Dataset Lab</strong><a href="/">Return to workspace</a></footer>
+    </div></main>;
 }

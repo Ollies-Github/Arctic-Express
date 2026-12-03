@@ -1,4 +1,4 @@
 import type {Metadata} from "next";
 import "./globals.css";
-export const metadata:Metadata={title:"Arctic Dataset Lab",description:"Inspect imaging cohorts, test joins and check publisher evidence."};
+export const metadata:Metadata={title:"Arctic Dataset Lab",icons:{icon:"/favicon.svg"},description:"Request a dataset, review its publisher sources, inspect the labels and export the selected rows."};
 export default function Layout({children}:{children:React.ReactNode}){return <html lang="en"><body>{children}</body></html>}
