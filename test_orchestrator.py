@@ -40,6 +40,25 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(events.count("orchestrator_retry"), 1)
         self.assertEqual(queries, ["Daily measurements publisher API"])
 
+    def test_search_only_finish_reads_shortlist_before_stopping(self):
+        url = "https://example.org/country-observations"
+        turns = iter([
+            {"content": [{"type": "tool_use", "id": "s", "name": "keenable_search", "input": {"query": "national data"}}]},
+            {"content": [{"type": "tool_use", "id": "f", "name": "finish_dataset", "input": {"summary": "No data."}}]},
+            {"content": [{"type": "tool_use", "id": "g", "name": "finish_dataset", "input": {"summary": "No matching records."}}]},
+        ])
+        reads = []
+        def fetch(urls, **options):
+            reads.extend(urls)
+            return [{"url": url, "content": "Country estimates are under review. " * 8}]
+        state = orchestrator.run_orchestrator(
+            brief="national data", target_rows=2, call_claude_tools=lambda *_: next(turns),
+            keenable_search_fn=lambda *a, **k: [{"url": url}], keenable_fetch_fn=fetch, read_image_api=None,
+            read_image_bytes=None, ask_vision=None, create_monitor_fn=None, emit=lambda *a, **k: None,
+            save_photo_fn=None, on_row_committed=None)
+        self.assertEqual(reads, [url])
+        self.assertEqual(state["summary"], "No matching records.")
+
     def test_multi_source_row_and_number_grounding(self):
         """Claude combines two different Keenable sources into one verified row; ungrounded numbers are nulled."""
         turns = iter([

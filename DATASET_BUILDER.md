@@ -32,6 +32,12 @@ and show the first 30 in the browser. Results can be smaller if evidence
 runs out or either estimated API budget is reached.
 Fields that are null in every record are removed before export.
 
+Country comparisons can join a reported national measure to WHO's 2021 road death
+counts and FAO's long-run precipitation series. Derive searches for the measure
+by country, checks its source, units and reporting period, and joins by ISO3.
+If a publisher API is unavailable, the build identifies the dated indicator
+snapshot it used. The output shows how many countries had evidence for all three measures.
+
 An image brief produces a `dataset.zip` with the actual photos in `images/`,
 alongside JSONL labels and a manifest. The worker combines reusable photographs
 from Wikimedia Commons and Openverse and Claude checks the pixels for the

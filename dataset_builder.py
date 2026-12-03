@@ -28,6 +28,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import atlas_recipes
+import country_comparison
 import dataset_catalog
 import daily_observations
 import image_datasets
@@ -318,13 +319,24 @@ def keenable(method: str, payload: dict, spend: KeenableSpend) -> dict:
     suffix = "" if key else "/public"
     headers = {"X-API-Key": key} if key else {"X-Keenable-Title": "Arctic Express Dataset Builder"}
     units = len(payload["urls"]) if method == "fetch" else 1
-    spend.start_request(method, units)
-    try:
-        result = api(f"https://api.keenable.ai/v1/{method}{suffix}", "Keenable", payload=payload, headers=headers)
-    except BuildError:
-        if key:
-            spend.record_response([], units)
-        raise
+    for attempt in range(3):
+        spend.start_request(method, units)
+        try:
+            result = api(f"https://api.keenable.ai/v1/{method}{suffix}", "Keenable", payload=payload, headers=headers)
+            break
+        except BuildError as error:
+            if key:
+                spend.record_response([], units)
+            cause = error.__cause__
+            if not isinstance(cause, HTTPError) or cause.code != 429 or attempt == 2:
+                raise
+            retry_after = (cause.headers or {}).get("Retry-After", "")
+            delay = int(retry_after) if retry_after.isdigit() else 2 ** (attempt + 1)
+            if delay > 30:
+                raise
+            if key:
+                spend.charge(SEARCH_PRICE if method == "search" else FETCH_PRICE * units)
+            time.sleep(delay)
     if key:
         entries = result.get("results", []) if method == "fetch" else [result]
         spend.record_response(entries, units)
@@ -1686,8 +1698,19 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
         return model_tools(system, messages, tools, 8192, key, claude_spend, model=ORCHESTRATOR_MODEL)
 
     def extract_chunk_fn(system, payload, schema, max_tokens):
-        result, _ = model_json(system, json.dumps(payload, ensure_ascii=False), schema, max_tokens, key, claude_spend, model=MODEL)
+        model = ORCHESTRATOR_MODEL if schema is country_comparison.AUDIT else MODEL
+        result, _ = model_json(system, json.dumps(payload, ensure_ascii=False), schema, max_tokens, key, claude_spend, model=model)
         return result
+
+    def load_country_indicators():
+        try:
+            table = country_comparison.indicators(api)
+            if table:
+                return table, "Indicators read from the publisher APIs."
+        except (BuildError, ValueError, KeyError) as error:
+            emit("source_warning", message=f"Using the versioned country indicators. {error}")
+        snapshot = country_comparison.snapshot()
+        return snapshot["rows"], f"Indicators from the publisher snapshot retrieved {snapshot['retrieved_utc'][:10]}."
 
     def ask_vision(system, content, schema, max_tokens):
         result, _ = model_json(system, content, schema, max_tokens, key, claude_spend, model=MODEL)
@@ -1768,6 +1791,9 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
                 continue
             available = sum(bool(item.get("content")) for item in retrieved)
             emit("fetch_complete", available=available, count=len(batch))
+            if len(batch) == len(retrieved):
+                for requested_url, item in zip(batch, retrieved):
+                    item.setdefault("requested_url", requested_url)
             keenable_spend.source_stats.parse_pages(retrieved)
             pages.extend(item for item in retrieved if item.get("url") and item.get("content"))
         return pages
@@ -1869,7 +1895,19 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
 
                 try:
                     days = plan_daily_join()
-                    if days:
+                    country_plan = None if previous or days else country_comparison.plan_comparison(
+                        brief, count, extract_chunk_fn)
+                    if country_plan:
+                        try:
+                            country_comparison.collect(
+                                country_plan, count, load_country_indicators, keenable_search_fn, keenable_fetch_fn,
+                                extract_chunk_fn, emit, keenable_spend.source_stats.see, on_row_committed, progress=orch_state)
+                        except ValueError as error:
+                            raise BuildError(f"The country indicator feed could not be read. {error}") from error
+                        if not all_rows:
+                            raise BuildError(f"No national {country_plan['measure']} values could be verified against "
+                                             "the country-level indicator records. " + orch_state["summary"])
+                    elif days:
                         fields = [{"name": "date", "kind": "text"},
                                   {"name": "trains_per_day", "kind": "number"},
                                   {"name": "rainfall_mm", "kind": "number", "unit": "mm"}]
@@ -1938,7 +1976,10 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
                 missing = ", ".join(sorted(gaps))
                 raise BuildError(f"No rows had verified values for all required fields. Evidence gaps included {missing}.")
             if orch_state.get("empty_stop"):
-                raise BuildError("The build stopped before collecting enough evidence to validate a row.")
+                searches = orch_state.get("search_count", 0)
+                pages = len(orch_state.get("sources") or [])
+                raise BuildError(f"No records met the requested fields and scope after {searches} Keenable searches "
+                                 f"and {pages} usable source pages.")
             raise BuildError("The sources did not support a verified row for this brief.")
 
         merged_sources = []
@@ -1965,7 +2006,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             "brief": brief,
             "message": message,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "model": MODEL if daily_scope else ORCHESTRATOR_MODEL,
+            "model": MODEL if daily_scope or orch_state.get("analysis_note") else ORCHESTRATOR_MODEL,
             "worker_model": MODEL,
             "years": [],
             "requested_rows": count,
@@ -1989,6 +2030,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             "previous_build_id": previous.name if previous else None,
             "duration_seconds": round(time.monotonic() - started, 2),
             "model_plan": plan_obj,
+            **({"analysis_note": orch_state["analysis_note"]} if orch_state.get("analysis_note") else {}),
             "missing_field_counts": orch_state.get("missing_required_fields", {}),
             "orchestrator_turns": orch_state.get("turns", 0),
             "orchestrator_summary": orch_state.get("summary") or "",

@@ -1675,6 +1675,15 @@ def run_orchestrator(
 
     retried_empty_finish = False
     source_attempted = False
+    shortlisted_urls = []
+    def read_shortlist():
+        if saved_sources or not shortlisted_urls:
+            return ""
+        urls = list(dict.fromkeys(shortlisted_urls))[:5]
+        shortlisted_urls.clear()
+        evidence = handle_keenable_fetch({"urls": urls})
+        return " Fetched evidence: " + _truncate_for_model(evidence, limit=9000)
+
     for turn in range(max_turns):
         state["turns"] = turn + 1
         emit("orchestrator_step", turn=state["turns"], max_turns=max_turns, rows=len(state["rows"]), target=target_rows)
@@ -1691,7 +1700,7 @@ def run_orchestrator(
                 messages.append({"role": "user", "content": (
                     "The build has no verified rows. Continue with targeted Keenable searches and evidence tools. "
                     "Find an overlapping scope or a published subdivision that preserves the requested metrics. "
-                    "Commit grounded records, or call finish_dataset with the precise coverage limit."
+                    "Commit grounded records, or call finish_dataset with the precise coverage limit." + read_shortlist()
                 )})
                 continue
             state["empty_stop"] = not state["rows"]
@@ -1783,6 +1792,14 @@ def run_orchestrator(
             else:
                 result = {"error": f"Unknown tool: {name}"}
 
+            if name == "keenable_search":
+                hits = result.get("results", [])
+                observe_sources(*(hit["url"] for hit in hits))
+                shortlisted_urls.extend(hit["url"] for hit in hits[:2] if hit["url"].startswith("https://"))
+            if name == "finish_dataset" and not state["rows"] and shortlisted_urls and not saved_sources and turn + 1 < max_turns:
+                finished = False
+                result.update(ok=False, evidence=read_shortlist(),
+                              reason="Inspect the retrieved evidence and try a verified subset.")
             tool_results.append({
                 "type": "tool_result",
                 "tool_use_id": bid,

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import atlas_recipes
+import country_comparison
 import daily_observations
 import dataset_builder as builder
 import dataset_catalog
@@ -15,6 +16,62 @@ import page_analysis
 
 
 class DatasetChatTests(unittest.TestCase):
+    def test_country_join_requires_a_national_observation_and_two_matching_indicators(self):
+        comparison = country_comparison
+        codes = {"GBR": "United Kingdom", "FRA": "France", "JPN": "Japan"}
+        rain = [{"countryiso3code": code, "country": {"value": name}, "value": 950,
+                 "date": "2022", "indicator": {"id": "AG.LND.PRCP.MM"}} for code, name in codes.items()]
+        deaths = [{"SpatialDim": code, "SpatialDimType": "COUNTRY", "IndicatorCode": "RS_196",
+                   "TimeDim": 2021, "NumericValue": 200} for code in codes]
+        def api(url, provider, **options):
+            return {"value": deaths} if provider == "WHO" else [{}, rain]
+        texts = ["In the UK, 250,000 units were sold.", "In Europe, 900,000 units were sold.",
+                 "In Japan, 30,000 units were sold."]
+        pages = [{"url": f"https://publisher.example/{i}", "title": "National statistics", "content": t}
+                 for i, t in enumerate(texts)]
+        plan = {"field": "units_sold", "subject": "Example product", "unit": "units", "measure": "unit sales",
+                "countries": [{"iso3": code, "query": code} for code in codes]}
+        proposed = [{"page": i, "iso3": code, "quote": texts[i], "geography_quote": texts[i], "basis": "reported", "scope": "2015",
+                     "value": value} for i, (code, value) in enumerate(zip(codes, (250000, 900000, 72000)))]
+        rows = []
+        def search(query, **options):
+            return [pages[list(codes).index(query)]] if query in codes else []
+        result = comparison.collect(plan, 3, lambda: (comparison.indicators(api), "Fixture"), search,
+                                    lambda urls, **kw: pages, lambda sys, payload, schema, t: (
+                                        dict.fromkeys(comparison.AUDIT["required"], True) if schema is comparison.AUDIT
+                                        else {"observations": proposed}),
+                                    lambda *a, **k: None, lambda *a: None, rows.append)
+        self.assertEqual([row["data"]["iso3"] for row in rows], ["GBR"])
+        self.assertEqual(rows[0]["data"][comparison.DEATHS], 200)
+        self.assertEqual(rows[0]["data"][comparison.RAIN], 950)
+        self.assertEqual(len(rows[0]["references"]), 3)
+        self.assertIn("Verified 1 of 3", result["analysis_note"])
+
+    def test_quoted_national_measurements_accept_local_number_formats(self):
+        for value, quote in [(5_200_000, "5,2 millions d’unités"), (1_000_000, "eine Million Exemplare"),
+                             (293_851, "293.851 exemplaires"), (423_192, "423\u202f192 ventes")]:
+            self.assertTrue(country_comparison.quoted_number(value, quote))
+        self.assertFalse(country_comparison.quoted_number(52_000_000, "5,2 millions d’unités"))
+
+    def test_keenable_retries_a_rate_limit_within_its_own_budget(self):
+        from urllib.error import HTTPError
+
+        def limited_then_ok(*args, **kwargs):
+            if provider.call_count == 1:
+                cause = HTTPError("https://api.keenable.ai", 429, "Too Many Requests", {"Retry-After": "1"}, None)
+                raise builder.BuildError("rate limited") from cause
+            return {"results": []}
+
+        spend = builder.KeenableSpend("Keenable", Decimal("0.02"))
+        with patch.object(builder, "credential", return_value="fixture"), patch.object(
+            builder, "api", side_effect=limited_then_ok
+        ) as provider, patch.object(builder.time, "sleep") as pause:
+            spend.charge(builder.SEARCH_PRICE)
+            self.assertEqual(builder.keenable("search", {"query": "national measurements"}, spend), {"results": []})
+        pause.assert_called_once_with(1)
+        self.assertEqual(spend.search_calls, 2)
+        self.assertEqual(spend.spent, builder.SEARCH_PRICE * 2)
+
     def test_follow_up_requires_evidence_for_new_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             outputs = Path(tmp)
