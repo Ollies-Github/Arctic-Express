@@ -19,8 +19,8 @@ python3 app.py
 
 Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row limit.
 The workspace progresses through separate Plan, Build, and Dataset views. The
-build map adds stages as they run. Select a node to filter the activity beneath
-it. Dataset shows the preview, export controls, distinct
+build map adds stages as they run. Each node shows a short summary. Select a
+node to open its details and sources inside the tree. Dataset shows the preview, export controls, distinct
 source URLs seen, and nonblank lines parsed from unstructured source text.
 Repeated reads of the same text from a source count once. Structured rows and
 images contribute to source coverage only.

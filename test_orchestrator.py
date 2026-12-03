@@ -13,6 +13,33 @@ import orchestrator
 
 
 class OrchestratorTests(unittest.TestCase):
+    def test_retries_a_text_reply_before_source_discovery(self):
+        turns = iter([
+            {"content": [{"type": "tool_use", "id": "plan", "name": "set_plan",
+                          "input": {"goal": "Daily measurements", "columns": ["date", "value"]}}]},
+            {"content": [{"type": "text", "text": "The plan is ready."}]},
+            {"content": [{"type": "tool_use", "id": "search", "name": "keenable_search",
+                          "input": {"query": "Daily measurements publisher API"}},
+                         {"type": "tool_use", "id": "done", "name": "finish_dataset", "input": {}}]},
+        ])
+        events = []
+        queries = []
+        def search(query, **options):
+            queries.append(query)
+            return []
+
+        state = orchestrator.run_orchestrator(
+            brief="Daily measurements", target_rows=2, max_turns=4,
+            call_claude_tools=lambda *_: next(turns),
+            keenable_search_fn=search, keenable_fetch_fn=lambda *_: [],
+            read_image_api=lambda _: None, read_image_bytes=lambda _: b"", ask_vision=lambda *_: None,
+            create_monitor_fn=lambda **_: None, emit=lambda event, **info: events.append(event),
+            save_photo_fn=lambda *_: None, on_row_committed=lambda _: None,
+        )
+        self.assertEqual(state["turns"], 3)
+        self.assertEqual(events.count("orchestrator_retry"), 1)
+        self.assertEqual(queries, ["Daily measurements publisher API"])
+
     def test_multi_source_row_and_number_grounding(self):
         """Claude combines two different Keenable sources into one verified row; ungrounded numbers are nulled."""
         turns = iter([
@@ -422,11 +449,22 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(len(committed), 1)
         self.assertEqual(state["rejected"], 1)
 
-    def test_bulk_extract_and_inner_join_tables(self):
-        """extract_bulk_from_url + join_and_commit_tables normalizes state aliases and emits 0%-null dual-cited rows."""
+    def test_bulk_extract_and_stage_three_way_inner_join(self):
+        """Stage a partial join and retain all three citations on complete rows."""
         turns = iter([
             {
                 "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "plan",
+                        "name": "set_plan",
+                        "input": {
+                            "goal": "Compare hearing loss, music venues and average attendance by state",
+                            "columns": ["state", "hearing_loss_pct", "music_venues", "average_attendance"],
+                            "required_fields": ["state", "hearing_loss_pct", "music_venues", "average_attendance"],
+                            "row_grain": "One row per US state",
+                        },
+                    },
                     {
                         "type": "tool_use",
                         "id": "b1",
@@ -470,17 +508,53 @@ class OrchestratorTests(unittest.TestCase):
                             "right_key": "state",
                             "join_mode": "exact_normalized",
                             "join_basis": "Inner join of CDC hearing loss and BLS venues by US state",
+                            "store_only": True,
                         },
                     },
-                    {"type": "tool_use", "id": "b4", "name": "finish_dataset", "input": {"summary": "done"}},
+                    {
+                        "type": "tool_use",
+                        "id": "b4",
+                        "name": "extract_bulk_from_url",
+                        "input": {
+                            "url": "https://attendance.example/venues",
+                            "table_name": "attendance",
+                            "key_field": "state",
+                            "columns": [
+                                {"name": "state", "kind": "text", "description": "US state"},
+                                {"name": "average_attendance", "kind": "number", "description": "Mean audience size"},
+                                {"name": "survey_count", "kind": "number", "description": "Number of responses"},
+                            ],
+                        },
+                    },
                 ]
             },
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "b5",
+                        "name": "join_and_commit_tables",
+                        "input": {
+                            "left_table": "T3",
+                            "right_table": "T4",
+                            "left_key": "state",
+                            "right_key": "state",
+                            "join_basis": "Compare state-level hearing loss, venues and attendance",
+                        },
+                    },
+                    {"type": "tool_use", "id": "b6", "name": "finish_dataset", "input": {"summary": "done"}},
+                ]
+            },
+            {"content": [{"type": "tool_use", "id": "b7", "name": "finish_dataset",
+                          "input": {"summary": "Only California has a verified attendance value."}}]},
         ])
 
         def fake_fetch(urls, **k):
             u = urls[0]
             if "cdc" in u:
                 return [{"url": u, "title": "CDC Hearing", "content": ("| State | Hearing Loss % |\n|---|---|\n| California | 12.3 |\n| New York | 14.1 |\n" * 4)}]
+            if "attendance" in u:
+                return [{"url": u, "title": "Venue attendance", "content": ("| State | Mean attendance | Responses |\n|---|---|---|\n| CA | 350 | 20 |\n| NY | 520 | 30 |\n" * 4)}]
             return [{"url": u, "title": "BLS Venues", "content": ("| State | Venues |\n|---|---|\n| CA | 640 |\n| NY | 520 |\n" * 4)}]
 
         def fake_chunk_extract(sys_p, payload, schema, max_tok):
@@ -489,15 +563,20 @@ class OrchestratorTests(unittest.TestCase):
                     {"key": "California", "quote": "California | 12.3", "fields": [{"name": "state", "value": "California"}, {"name": "hearing_loss_pct", "value": 12.3}]},
                     {"key": "New York", "quote": "New York | 14.1", "fields": [{"name": "state", "value": "New York"}, {"name": "hearing_loss_pct", "value": 14.1}]},
                 ]}
+            if payload["table_name"] == "attendance":
+                return {"rows": [
+                    {"key": "CA", "quote": "CA | 350", "fields": [{"name": "state", "value": "CA"}, {"name": "average_attendance", "value": 350}]},
+                    {"key": "NY", "quote": "NY | 520 | 30", "fields": [{"name": "state", "value": "NY"}, {"name": "average_attendance", "value": 640}, {"name": "survey_count", "value": 30}]},
+                ]}
             return {"rows": [
                 {"key": "CA", "quote": "CA | 640", "fields": [{"name": "state", "value": "CA"}, {"name": "music_venues", "value": 640}]},
                 {"key": "NY", "quote": "NY | 520", "fields": [{"name": "state", "value": "NY"}, {"name": "music_venues", "value": 520}]},
             ]}
 
         committed = []
-        orchestrator.run_orchestrator(
-            brief="Correlate music venues to hearing loss by state",
-            target_rows=10,
+        state = orchestrator.run_orchestrator(
+            brief="Compare hearing loss, music venues and average attendance by state",
+            target_rows=2,
             call_claude_tools=lambda sys, msgs, tools: next(turns),
             keenable_search_fn=lambda *a, **k: [],
             keenable_fetch_fn=fake_fetch,
@@ -510,12 +589,14 @@ class OrchestratorTests(unittest.TestCase):
             on_row_committed=committed.append,
             extract_chunk_fn=fake_chunk_extract,
         )
-        self.assertEqual(len(committed), 2)
-        by_state = {r["data"]["state"]: r for r in committed}
-        self.assertEqual(by_state["California"]["data"]["hearing_loss_pct"], 12.3)
-        self.assertEqual(by_state["California"]["data"]["music_venues"], 640)
-        self.assertEqual(len(by_state["California"]["references"]), 2)
-        self.assertEqual(by_state["New York"]["data"]["music_venues"], 520)
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(committed[0]["data"]["state"], "California")
+        self.assertEqual(committed[0]["data"]["hearing_loss_pct"], 12.3)
+        self.assertEqual(committed[0]["data"]["music_venues"], 640)
+        self.assertEqual(committed[0]["data"]["average_attendance"], 350)
+        self.assertEqual(len(committed[0]["references"]), 3)
+        self.assertEqual(state["missing_required_fields"], {"average_attendance": 1})
+        self.assertEqual(state["finish_rejects"], 1)
 
     def test_saved_sessions_crud_api(self):
         """POST/GET/DELETE /sessions persists chat sessions and enriches build row counts."""

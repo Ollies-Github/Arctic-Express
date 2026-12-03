@@ -7,6 +7,7 @@ import json
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from threading import Lock
 from urllib.parse import urlsplit
 
@@ -51,11 +52,19 @@ TOOLS = [
                         "required": ["name", "kind", "description"],
                     },
                 },
+                "required_fields": {
+                    "type": "array", "items": {"type": "string"},
+                    "description": "Exact planned columns central to the request. Every exported row needs a verified value for each.",
+                },
+                "row_grain": {
+                    "type": "string",
+                    "description": "Describe the unit of one record, including its entity, geographic level, and time or other dimensions.",
+                },
                 "include_images": {"type": "boolean"},
                 "needs_bridge_join": {"type": "boolean"},
                 "bridge_field": {"type": "string"},
             },
-            "required": ["task_type", "goal", "reasoning", "columns", "include_images"],
+            "required": ["task_type", "goal", "reasoning", "columns", "required_fields", "row_grain", "include_images"],
         },
     },
     {
@@ -253,7 +262,8 @@ TOOLS = [
             "(such as US state, country, species, or nearest numeric bridge) and commit ALL matched rows with dual-source citations "
             "and near-0% nulls on the joined variables. For `join_mode='nearest_number'`, supports `max_rel_diff` (default 0.40) and "
             "`max_matches_per_left` (1-10; auto-scales round-robin when target_rows > len(left_table) and T2 has multiple distinct study cohorts/timepoints). "
-            "Set `attach_photos=true` to also attach vision-verified photos in parallel."
+            "Use store_only=true to save an intermediate table for chaining joins. "
+            "Set attach_photos=true at final commit to attach vision-verified photos."
         ),
         "input_schema": {
             "type": "object",
@@ -266,6 +276,7 @@ TOOLS = [
                 "join_basis": {"type": "string", "description": "Short explanation of how the two tables were joined"},
                 "max_rel_diff": {"type": "number", "minimum": 0.05, "maximum": 1.0, "description": "Max relative difference for nearest_number matching (default 0.40)"},
                 "max_matches_per_left": {"type": "integer", "minimum": 1, "maximum": 10, "description": "For nearest_number: max distinct right-table cohorts/timepoints matched per left entity (interleaved round-robin)"},
+                "store_only": {"type": "boolean", "description": "Save the joined working table and return its ID without committing any rows."},
                 "attach_photos": {"type": "boolean"},
                 "photo_entity_field": {"type": "string"},
                 "visual_subject": {"type": "string"},
@@ -357,16 +368,13 @@ CORE OPERATING PRINCIPLES:
      4) For single-table or multimodal photo datasets (`photos + attributes`), call `commit_table("T1", attach_photos=true, photo_entity_field=..., visual_subject=...)` to verify photos in parallel and stream dozens of rows fast!
    - **FOR SMALL/BESPOKE DATASETS (`target_rows <= 8`)** where facts live in prose across several pages, `keenable_fetch` + `find_verified_photo` + `commit_rows` works great too.
 
-2. PREDICTIVE MODEL DECOMPOSITION, BRIDGE JOINS & HIGH-SCALE DATASETS (NEVER QUIT WITH 2-5 ROWS!):
-   - For ANY predictive model request ("predict Y from X", e.g., predict energy drink from heart rate, predict failure from sensor metrics, correlate concerts to hearing loss): **individual-level `(X, Y)` logs rarely exist publicly. NEVER give up with 2-5 rows and tell the user to run their own experiment!**
-   - Instead, decompose the problem like a data scientist and scale cleanly toward `target_rows` via TWO bulk working tables joined on a **shared bridge variable**:
-     * **Entity/Target Catalog (`T1`)**: Search for the LARGEST comprehensive reference tables/databases on the web (not just a small 20-row snippet!) and call `extract_bulk_from_url(..., append_to_table="T1")` on **2-4 rich databases in parallel** so `T1` reaches **100-500+ distinct entities** with their physical/chemical/geographic bridge attributes (e.g., for energy drinks: caffeine charts/databases + Wikipedia lists giving 300+ drinks with `drink_name`, `caffeine_mg`, `serving_ml`, `calories`; for regional models: all 50 US states or 190 countries).
-     * **Signal / Dose-Response Observations (`T2`)**: Gather **10-30+ distinct empirical/clinical study arms & measurement timepoints** spanning the full range of the bridge variable! Do BOTH:
-       - Call `keenable_fetch` on **6-12 open-access PMC/NIH clinical trials or meta-analyses** (8 URLs per call!) and add EVERY distinct dose arm and measurement timepoint (e.g., 30 min, 60 min, 120 min, 240 min post-dose, placebo 0 mg, 80 mg, 114 mg, 160 mg, 200 mg, 240 mg, 300 mg, 320 mg) into `T2` using **`add_table_rows(table_id="T2", allow_duplicate_keys=true)`**!
-       - AND/OR call `extract_bulk_from_url(..., append_to_table="T2", allow_duplicate_keys=true)` on systematic-review/meta-analysis summary tables!
-     * **Join (`join_and_commit_tables`)**: Inner-join `T1 × T2` using `join_mode="exact_normalized"` (for states/countries/species) OR `join_mode="nearest_number"` (for numeric bridge variables like `caffeine_mg`!). When `target_rows > len(T1)` and `T2` contains multiple distinct clinical cohorts/timepoints across each dose band, `nearest_number` pairs every `T1` entity round-robin with its closest distinct empirical cohorts/timepoints (`max_matches_per_left=3..6`), producing **hundreds to 1,000 real, dual-cited, low-null, ML-trainable rows with genuine real-world clinical variance**!
-   - For geographic correlations (`X vs Y`), BOTH tables MUST share the EXACT SAME granularity (both US states, OR both countries, OR both cities). If the literal X metric isn't published as a clean table at that granularity, use a closely related published proxy (e.g., *live music venues per state* for concerts), name the column accurately, and explain the proxy in `join_basis`.
-   - NEVER commit a dataset where an entire core requested variable (`X` or `Y`) is `null` across all rows, and NEVER abandon a populated `T1` table uncommitted!
+2. ALIGN RECORDS AND COVER THE REQUEST:
+   - When pairing two domains (`X vs Y`, e.g. concerts in an area vs. hearing loss, or regional game sales vs. traffic incidents), BOTH tables MUST share the EXACT SAME geographic or entity granularity (e.g. both US states, OR both countries, OR both major cities).
+   - If your first table gives **US states** (e.g. CDC hearing loss by state), search specifically for **US state-level** data for the other side—do NOT fetch a city-level page and give up!
+   - Do not replace a region with one country or substitute a different metric unless the user explicitly asks for a proxy.
+   - If there are too few geographical entities, use a genuinely published extra dimension when the brief permits it, such as platform within each region. Define the row grain and keep the shared regional metrics identified as regional.
+   - Name all essential fields in `required_fields`. Commit a row only when every required field has evidence and the measures share the stated scope. Use staged joins when more than two tables are needed.
+   - Use add_table_rows to preserve distinct observed source records. Use nearest_number only for a meaningful numeric bridge, and disclose that the pairing is derived.
 
 3. PARALLEL DISCOVERY & SOURCE QUALITY:
    - Prefer open-access full-text tables and registries (`cdc.gov`, `who.int`, `bls.gov`, `census.gov`, `pmc.ncbi.nlm.nih.gov`, `en.wikipedia.org`, university/government tables, raw data pages) over JS-only dashboards or paywalled abstracts.
@@ -386,6 +394,11 @@ def _truncate_for_model(obj, limit: int = 26000) -> str:
     if len(text) <= limit:
         return text
     return text[:limit] + "... [truncated]"
+
+
+def _quote_context(quote, passage):
+    return next((line for line in passage.splitlines() if len(line) <= 600
+                 and quote in model_compiler.normalize_text(line)), quote)
 
 
 def _chunk_document(text: str, *, chunk_chars: int = 5500, max_chunks: int = 14) -> list[str]:
@@ -492,11 +505,13 @@ def run_orchestrator(
         "turns": 0,
         "search_count": 0,
         "finish_rejects": 0,
+        "missing_required_fields": {},
     }
 
     user_payload = {
         "user_request": brief,
         "target_rows": target_rows,
+        "current_utc_date": datetime.now(timezone.utc).date().isoformat(),
         "note": (
             "Plan the dataset with set_plan, gather grounded evidence via Keenable tools "
             "(and verified photos via find_verified_photo if photos/images are requested), "
@@ -536,6 +551,15 @@ def run_orchestrator(
             elif isinstance(c, str) and c.strip():
                 name = model_compiler.slugify(c) or c.strip()
                 norm_columns.append({"name": name, "kind": "text", "unit": "", "description": ""})
+        names = {column["name"] for column in norm_columns}
+        required = inp.get("required_fields") or []
+        if not isinstance(required, list) or any(not isinstance(name, str) for name in required):
+            return {"error": "required_fields must be an array of planned column names."}
+        required = list(dict.fromkeys(model_compiler.slugify(name) for name in required))
+        if set(required) - names:
+            return {"error": "Every required field must appear in columns."}
+        if state["rows"] and required != (state.get("plan") or {}).get("required_fields", []):
+            return {"error": "Required fields cannot change after rows have been committed."}
         plan_obj = {
             "task_type": str(inp.get("task_type") or "structured"),
             "target_variable": str(inp.get("goal") or brief[:120]),
@@ -543,6 +567,8 @@ def run_orchestrator(
             "include_images": bool(inp.get("include_images")),
             "needs_bridge_join": bool(inp.get("needs_bridge_join")),
             "reasoning": str(inp.get("reasoning") or ""),
+            "row_grain": str(inp.get("row_grain") or "")[:180],
+            "required_fields": required,
             "join_strategy": {
                 "bridge_field": str(inp.get("bridge_field") or ""),
                 "match_mode": "orchestrated" if inp.get("needs_bridge_join") else "none",
@@ -560,7 +586,21 @@ def run_orchestrator(
         state["plan"] = plan_obj
         emit("model_plan", plan=plan_obj)
         emit("requirements", status="planned", fields=[f["name"] for f in plan_obj["tables"][0]["fields"]])
-        return {"ok": True, "columns": [f["name"] for f in plan_obj["tables"][0]["fields"]]}
+        return {"ok": True, "columns": [f["name"] for f in plan_obj["tables"][0]["fields"]],
+                "required_fields": required}
+
+    def check_required_fields(data, field_sources):
+        missing = [
+            field for field in (state["plan"] or {}).get("required_fields", [])
+            if data.get(field) is None or field not in field_sources
+        ]
+        if missing:
+            state["rejected"] += 1
+            for field in missing:
+                gaps = state["missing_required_fields"]
+                gaps[field] = gaps.get(field, 0) + 1
+            emit("row_rejected", reason="Required fields lack evidence.", fields=missing)
+        return missing
 
     def handle_keenable_search(inp: dict) -> dict:
         query = (inp.get("query") or "").strip()[:240]
@@ -703,6 +743,87 @@ def run_orchestrator(
             monitors.append(res)
         return res
 
+    def collect_citations(citations):
+        # Verify every citation against real fetched passages!
+        valid_citations = []
+        field_evidence = {}
+        for cit in citations:
+            if not isinstance(cit, dict):
+                continue
+            eid = cit.get("evidence_id")
+            quote = model_compiler.normalize_text(str(cit.get("quote") or ""))
+            if eid not in evidence_store:
+                continue
+            meta, passage = evidence_store[eid]
+            if not model_compiler.quote_in_passage(quote, passage):
+                continue
+            # A single source line can contain the row label and the value quoted separately.
+            proof = _quote_context(quote, passage)
+            src_entry = {
+                "url": meta["url"],
+                "title": meta["title"],
+                "provider": meta["provider"],
+                "quote": quote[:240],
+            }
+            valid_citations.append((src_entry, passage))
+            cited_fields = cit.get("fields") or []
+            if isinstance(cited_fields, list):
+                numeric_evidence = (src_entry, model_compiler.passage_numbers(proof),
+                                    model_compiler.raw_passage_numbers(proof))
+                for field in cited_fields:
+                    field_evidence.setdefault(model_compiler.slugify(str(field)), []).append(numeric_evidence)
+
+        return valid_citations, field_evidence
+
+    def verified_values(raw_data, field_evidence):
+        # Normalize keys and verify numeric fields appear in cited passages.
+        clean_data = {}
+        field_sources = {}
+        nulled_nums = []
+
+        def numeric_source(field, value):
+            return next((
+                source for source, numbers, raw in field_evidence.get(field, [])
+                if model_compiler.number_grounded(value, numbers, field_name=field, passage_groups=[raw])
+            ), None)
+
+        for k, v in raw_data.items():
+            key = model_compiler.slugify(str(k)) or str(k)
+            if v is None or v == "":
+                clean_data[key] = None
+                continue
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                if source := numeric_source(key, v):
+                    clean_data[key] = int(v) if float(v).is_integer() else round(float(v), 3)
+                    field_sources[key] = source
+                else:
+                    clean_data[key] = None
+                    nulled_nums.append(key)
+            elif isinstance(v, bool):
+                clean_data[key] = v
+            elif isinstance(v, list):
+                cleaned_items = []
+                for elem in v:
+                    if elem is None:
+                        continue
+                    if isinstance(elem, (int, float)) and not isinstance(elem, bool):
+                        if source := numeric_source(key, elem):
+                            field_sources.setdefault(key, source)
+                            cleaned_items.append(int(elem) if float(elem).is_integer() else round(float(elem), 3))
+                    else:
+                        item_txt = model_compiler.normalize_text(str(elem))[:120]
+                        if item_txt and item_txt not in cleaned_items:
+                            cleaned_items.append(item_txt)
+                clean_data[key] = cleaned_items if cleaned_items else None
+            else:
+                clean_data[key] = model_compiler.normalize_text(str(v))[:360]
+
+        # Map per-field source citations cleanly.
+        for field, value in clean_data.items():
+            if value is not None and field in field_evidence:
+                field_sources.setdefault(field, field_evidence[field][0][0])
+        return clean_data, field_sources, nulled_nums
+
     def handle_commit_rows(inp: dict) -> dict:
         batch = inp.get("rows") or []
         if isinstance(batch, str):
@@ -743,6 +864,10 @@ def run_orchestrator(
 
             # Pure labeled-photo row (e.g., "photos of dogs and Monster Energy cans") with no researched attributes.
             if (not isinstance(raw_data, dict) or not raw_data) and has_valid_photo and not citations:
+                missing = check_required_fields({}, {})
+                if missing:
+                    issues.append(f"Row {idx}: photo has no evidence for {', '.join(missing)}.")
+                    continue
                 meta, payload, ext = photo_store[photo_id]
                 sig = f"photo:{meta.get('sha256') or photo_id}"
                 if sig in seen_row_sigs:
@@ -775,38 +900,7 @@ def run_orchestrator(
                 emit("row_rejected", reason="Empty data object.")
                 continue
 
-            # Verify every citation against real fetched passages!
-            valid_citations = []
-            all_cited_numbers = []
-            cited_raw_groups = []
-            cited_urls = set()
-            field_sources = {}
-            for cit in citations:
-                eid = cit.get("evidence_id")
-                quote = model_compiler.normalize_text(str(cit.get("quote") or ""))
-                if eid not in evidence_store:
-                    continue
-                meta, passage = evidence_store[eid]
-                if not model_compiler.quote_in_passage(quote, passage):
-                    continue
-                src_entry = {
-                    "url": meta["url"],
-                    "title": meta["title"],
-                    "provider": meta["provider"],
-                    "quote": quote[:240],
-                }
-                valid_citations.append((src_entry, passage, cit.get("fields") or []))
-                all_cited_numbers.extend(model_compiler.passage_numbers(passage))
-                cited_raw_groups.append(model_compiler.raw_passage_numbers(passage))
-                cited_urls.add(meta["url"])
-            # Also ground numbers from sibling fetched passages of the SAME cited document URL (e.g., Methods dose + Results table).
-            for curl in cited_urls:
-                for sib in fetched_url_eids.get(curl, ()):
-                    sib_entry = evidence_store.get(sib.get("evidence_id"))
-                    if sib_entry:
-                        all_cited_numbers.extend(model_compiler.passage_numbers(sib_entry[1]))
-                        cited_raw_groups.append(model_compiler.raw_passage_numbers(sib_entry[1]))
-
+            valid_citations, field_evidence = collect_citations(citations)
             if not valid_citations:
                 state["rejected"] += 1
                 issues.append(f"Row {idx} ({label}): no citation quote matched the cited evidence_id passage.")
@@ -826,7 +920,7 @@ def run_orchestrator(
                 if entity_tokens:
                     cited_haystack = " ".join(
                         f"{s_entry.get('title', '')} {s_entry.get('url', '')} {passage}".casefold()
-                        for s_entry, passage, _ in valid_citations
+                        for s_entry, passage in valid_citations
                     )
                     if not any(tok in cited_haystack for tok in entity_tokens):
                         state["rejected"] += 1
@@ -836,50 +930,12 @@ def run_orchestrator(
                         emit("row_rejected", reason="Cited source does not mention entity.")
                         continue
 
-            # Normalize keys and verify numeric fields appear in cited passages.
-            clean_data = {}
-            nulled_nums = []
-            for k, v in raw_data.items():
-                key = model_compiler.slugify(str(k)) or str(k)
-                if v is None or v == "":
-                    clean_data[key] = None
-                    continue
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    if model_compiler.number_grounded(
-                        v, all_cited_numbers, field_name=key, passage_groups=cited_raw_groups
-                    ):
-                        clean_data[key] = int(v) if float(v).is_integer() else round(float(v), 3)
-                    else:
-                        clean_data[key] = None
-                        nulled_nums.append(key)
-                elif isinstance(v, bool):
-                    clean_data[key] = v
-                elif isinstance(v, list):
-                    cleaned_items = []
-                    for elem in v:
-                        if elem is None:
-                            continue
-                        if isinstance(elem, (int, float)) and not isinstance(elem, bool):
-                            if model_compiler.number_grounded(elem, all_cited_numbers):
-                                cleaned_items.append(int(elem) if float(elem).is_integer() else round(float(elem), 3))
-                        else:
-                            item_txt = model_compiler.normalize_text(str(elem))[:120]
-                            if item_txt and item_txt not in cleaned_items:
-                                cleaned_items.append(item_txt)
-                    clean_data[key] = cleaned_items if cleaned_items else None
-                else:
-                    clean_data[key] = model_compiler.normalize_text(str(v))[:360]
-
-            # Map per-field source citations cleanly.
+            clean_data, field_sources, nulled_nums = verified_values(raw_data, field_evidence)
             default_src = valid_citations[0][0]
-            for src_entry, _, cited_fields in valid_citations:
-                for cf in cited_fields:
-                    ck = model_compiler.slugify(str(cf)) or str(cf)
-                    if ck in clean_data and clean_data[ck] is not None:
-                        field_sources[ck] = src_entry
-            for k, v in clean_data.items():
-                if v is not None and k not in field_sources:
-                    field_sources[k] = default_src
+            missing = check_required_fields(clean_data, field_sources)
+            if missing:
+                issues.append(f"Row {idx} ({label}): missing verified values for {', '.join(missing)}.")
+                continue
 
             non_null = [k for k, v in clean_data.items() if v is not None and k != "join_basis"]
             if not non_null:
@@ -931,7 +987,7 @@ def run_orchestrator(
             if len(valid_citations) > 1:
                 unique_refs = []
                 seen_u = set()
-                for s_entry, _, _ in valid_citations:
+                for s_entry, _ in valid_citations:
                     if s_entry["url"] not in seen_u:
                         seen_u.add(s_entry["url"])
                         unique_refs.append({k: v for k, v in s_entry.items() if k != "quote"})
@@ -1078,13 +1134,14 @@ def run_orchestrator(
                 with store_lock:
                     chunk_errors[0] += 1
                 return []
-            all_nums = model_compiler.passage_numbers(chunk)
-            raw_nums = model_compiler.raw_passage_numbers(chunk)
             verified = []
             for item in (res.get("rows") or []):
                 quote = model_compiler.normalize_text(str(item.get("quote") or ""))
                 if not model_compiler.quote_in_passage(quote, chunk):
                     continue
+                proof = _quote_context(quote, chunk)
+                all_nums = model_compiler.passage_numbers(proof)
+                raw_nums = model_compiler.raw_passage_numbers(proof)
                 data = {}
                 for f in (item.get("fields") or []):
                     fname = model_compiler.slugify(str(f.get("name") or ""))
@@ -1220,79 +1277,12 @@ def run_orchestrator(
             if not isinstance(citations, list):
                 citations = []
 
-            valid_citations = []
-            all_cited_numbers = []
-            cited_raw_groups = []
-            cited_urls = set()
-            for cit in citations:
-                if not isinstance(cit, dict):
-                    continue
-                eid = cit.get("evidence_id")
-                quote = model_compiler.normalize_text(str(cit.get("quote") or ""))
-                if eid not in evidence_store:
-                    continue
-                meta, passage = evidence_store[eid]
-                if not model_compiler.quote_in_passage(quote, passage):
-                    continue
-                src_entry = {
-                    "url": meta["url"],
-                    "title": meta["title"],
-                    "provider": meta["provider"],
-                    "quote": quote[:240],
-                }
-                valid_citations.append((src_entry, passage, cit.get("fields") or []))
-                all_cited_numbers.extend(model_compiler.passage_numbers(passage))
-                cited_raw_groups.append(model_compiler.raw_passage_numbers(passage))
-                cited_urls.add(meta["url"])
-            # Also ground numbers from sibling fetched passages of the SAME cited document URL (e.g., Methods dose + Results table).
-            for curl in cited_urls:
-                for sib in fetched_url_eids.get(curl, ()):
-                    sib_entry = evidence_store.get(sib.get("evidence_id"))
-                    if sib_entry:
-                        all_cited_numbers.extend(model_compiler.passage_numbers(sib_entry[1]))
-                        cited_raw_groups.append(model_compiler.raw_passage_numbers(sib_entry[1]))
-
+            valid_citations, field_evidence = collect_citations(citations)
             if not valid_citations:
                 issues.append(f"Row {idx} ({label}): no citation quote matched the cited evidence_id passage.")
                 continue
-
-            clean_data = {}
-            nulled_nums = []
-            for k, v in raw_data.items():
-                key = model_compiler.slugify(str(k)) or str(k)
-                if v is None or v == "":
-                    clean_data[key] = None
-                    continue
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    if model_compiler.number_grounded(
-                        v, all_cited_numbers, field_name=key, passage_groups=cited_raw_groups
-                    ):
-                        clean_data[key] = int(v) if float(v).is_integer() else round(float(v), 3)
-                    else:
-                        clean_data[key] = None
-                        nulled_nums.append(key)
-                elif isinstance(v, bool):
-                    clean_data[key] = v
-                elif isinstance(v, list):
-                    cleaned_items = [
-                        model_compiler.normalize_text(str(elem))[:120]
-                        for elem in v if elem is not None and str(elem).strip()
-                    ]
-                    clean_data[key] = cleaned_items if cleaned_items else None
-                else:
-                    clean_data[key] = model_compiler.normalize_text(str(v))[:360]
-
+            clean_data, field_sources, nulled_nums = verified_values(raw_data, field_evidence)
             default_src = valid_citations[0][0]
-            field_sources = {}
-            for src_entry, _, cited_fields in valid_citations:
-                for cf in cited_fields:
-                    ck = model_compiler.slugify(str(cf)) or str(cf)
-                    if ck in clean_data and clean_data[ck] is not None:
-                        field_sources[ck] = src_entry
-            for k, v in clean_data.items():
-                if v is not None and k not in field_sources:
-                    field_sources[k] = default_src
-
             non_null = [k for k, v in clean_data.items() if v is not None and k != "join_basis"]
             if not non_null:
                 issues.append(f"Row {idx} ({label}): all fields were null after verification.")
@@ -1370,6 +1360,8 @@ def run_orchestrator(
         fresh = []
         local_seen = set()
         for cand in candidates:
+            if check_required_fields(cand["data"], cand["field_sources"]):
+                continue
             dedup_payload = {k: v for k, v in cand["data"].items() if k != "join_basis"}
             sig = hashlib.sha256(json.dumps(dedup_payload, sort_keys=True).encode()).hexdigest()
             if sig in seen_row_sigs or sig in local_seen:
@@ -1480,6 +1472,24 @@ def run_orchestrator(
         unmatched_left: list[str] = []
         matched_right_keys: set[str] = set()
 
+        def combine(lr, rr, basis):
+            data = dict(lr["data"])
+            field_sources = dict(lr["field_sources"])
+            for field, value in rr["data"].items():
+                if field in {r_key, "join_basis"} and l_key in data:
+                    continue
+                if data.get(field) is None:
+                    data[field] = value
+                    if field in rr["field_sources"]:
+                        field_sources[field] = rr["field_sources"][field]
+                elif value is not None and field not in {l_key, r_key} and data[field] != value:
+                    return None
+            data["join_basis"] = basis
+            refs = {ref["url"]: ref for row in (lr, rr)
+                    for ref in row.get("references") or [row["reference"]]}
+            return {"label": lr["key"], "data": data, "field_sources": field_sources,
+                    "reference": lr["reference"], "references": list(refs.values())}
+
         if join_mode == "nearest_number":
             try:
                 max_rel_diff = max(0.05, min(float(inp.get("max_rel_diff") or 0.40), 1.0))
@@ -1548,48 +1558,44 @@ def run_orchestrator(
                     if rank >= len(picked):
                         continue
                     lv, lr, rv, rr = picked[rank]
-                    matched_right_keys.add(rr["norm_key"])
-                    merged_data = {**lr["data"]}
-                    merged_fs = {**lr["field_sources"]}
-                    for rk, rval in rr["data"].items():
-                        if rk == r_key and l_key in merged_data:
-                            continue
-                        if rk not in merged_data or merged_data[rk] is None:
-                            merged_data[rk] = rval
-                            if rk in rr["field_sources"]:
-                                merged_fs[rk] = rr["field_sources"][rk]
-                    merged_data["join_basis"] = f"{join_basis_note} ({l_key}: {lv} <-> {rv})"
-                    refs = [lr["reference"]]
-                    if rr["reference"]["url"] != lr["reference"]["url"]:
-                        refs.append(rr["reference"])
-                    matched.append({"label": lr["key"], "data": merged_data, "field_sources": merged_fs, "reference": lr["reference"], "references": refs})
+                    joined = combine(lr, rr, f"{join_basis_note} ({l_key}: {lv} <-> {rv})")
+                    if joined:
+                        matched_right_keys.add(rr["norm_key"])
+                        matched.append(joined)
         else:
             right_by_key = {}
             for rr in right_rows:
-                rk_val = model_compiler.normalize_join_key(rr["data"].get(r_key) or rr["key"])
+                rk_val = model_compiler.normalize_join_key(rr["data"].get(r_key))
                 if rk_val:
-                    right_by_key[rk_val] = rr
+                    right_by_key.setdefault(rk_val, []).append(rr)
             for lr in left_rows:
-                lk_val = model_compiler.normalize_join_key(lr["data"].get(l_key) or lr["key"])
-                rr = right_by_key.get(lk_val)
-                if not rr:
+                lk_val = model_compiler.normalize_join_key(lr["data"].get(l_key))
+                candidates = right_by_key.get(lk_val, [])
+                joined = [row for rr in candidates if (row := combine(lr, rr, join_basis_note)) is not None]
+                # Multiple different records at this key need a more specific join key.
+                if len({json.dumps(row["data"], sort_keys=True) for row in joined}) != 1:
                     unmatched_left.append(lr["key"])
                     continue
-                matched_right_keys.add(rr["norm_key"])
-                merged_data = {**lr["data"]}
-                merged_fs = {**lr["field_sources"]}
-                for rk, rval in rr["data"].items():
-                    if rk == r_key and l_key in merged_data:
-                        continue
-                    if rk not in merged_data or merged_data[rk] is None:
-                        merged_data[rk] = rval
-                        if rk in rr["field_sources"]:
-                            merged_fs[rk] = rr["field_sources"][rk]
-                merged_data["join_basis"] = join_basis_note
-                refs = [lr["reference"]]
-                if rr["reference"]["url"] != lr["reference"]["url"]:
-                    refs.append(rr["reference"])
-                matched.append({"label": lr["key"], "data": merged_data, "field_sources": merged_fs, "reference": lr["reference"], "references": refs})
+                matched_right_keys.update(rr["norm_key"] for rr in candidates)
+                matched.append(joined[0])
+
+        if inp.get("store_only"):
+            with store_lock:
+                number = len(table_store) + 1
+                while f"T{number}" in table_store:
+                    number += 1
+                tid = f"T{number}"
+                rows = {str(index): {**row, "key": row["label"], "norm_key": str(index)}
+                        for index, row in enumerate(matched)}
+                table_store[tid] = {
+                    "id": tid, "name": f"{lt['name']} + {rt['name']}", "key_field": l_key,
+                    "columns": list(dict.fromkeys((*lt["columns"], *rt["columns"]))),
+                    "rows": rows, "order": list(rows),
+                }
+            emit("compiler_join", primary=len(left_rows), secondary=len(right_rows), rows=len(matched))
+            return {"table_id": tid, "matched_rows": len(matched), "committed_now": 0,
+                    "unmatched_left_sample": unmatched_left[:10],
+                    "sample_rows": [row["data"] for row in matched[:3]]}
 
         committed_now, photo_misses = _emit_prepared_rows(
             matched,
@@ -1598,6 +1604,7 @@ def run_orchestrator(
             visual_subject=visual_subject,
             max_emit=max_emit,
         )
+        emit("compiler_join", primary=len(left_rows), secondary=len(right_rows), rows=committed_now)
         unmatched_right = [rr["key"] for rr in right_rows if rr["norm_key"] not in matched_right_keys]
         out = {
             "matched_rows": len(matched),
@@ -1646,6 +1653,7 @@ def run_orchestrator(
                 "data": r["data"],
                 "field_sources": r["field_sources"],
                 "reference": r["reference"],
+                "references": r.get("references"),
             }
             for r in (tbl["rows"][k] for k in tbl["order"])
         ]
@@ -1665,17 +1673,33 @@ def run_orchestrator(
             "remaining": max(0, target_rows - len(state["rows"])),
         }
 
+    retried_empty_finish = False
+    source_attempted = False
     for turn in range(max_turns):
         state["turns"] = turn + 1
         emit("orchestrator_step", turn=state["turns"], max_turns=max_turns, rows=len(state["rows"]), target=target_rows)
         response = call_claude_tools(SYSTEM_PROMPT, messages, TOOLS)
         content = response.get("content") or []
-        messages.append({"role": "assistant", "content": content})
+        if content:
+            messages.append({"role": "assistant", "content": content})
 
         tool_uses = [block for block in content if block.get("type") == "tool_use"]
         if not tool_uses:
+            if not state["rows"] and not retried_empty_finish and turn + 1 < max_turns:
+                retried_empty_finish = True
+                emit("orchestrator_retry")
+                messages.append({"role": "user", "content": (
+                    "The build has no verified rows. Continue with targeted Keenable searches and evidence tools. "
+                    "Find an overlapping scope or a published subdivision that preserves the requested metrics. "
+                    "Commit grounded records, or call finish_dataset with the precise coverage limit."
+                )})
+                continue
+            state["empty_stop"] = not state["rows"]
             break
         emit("orchestrator_tools", turn=state["turns"], tools=[b["name"] for b in tool_uses])
+        source_attempted |= any(b["name"] in {
+            "keenable_search", "keenable_fetch", "find_verified_photo", "extract_bulk_from_url",
+        } for b in tool_uses)
 
         # Run parallelizable read tools (`keenable_search`, `find_verified_photo`, `extract_bulk_from_url`) concurrently!
         tool_results = []
@@ -1732,30 +1756,24 @@ def run_orchestrator(
                     if target_rows >= 50
                     else min(target_rows, max(12, target_rows // 2))
                 )
+                required = (state["plan"] or {}).get("required_fields", [])
+                needs_coverage = bool(required) and len(state["rows"]) < target_rows
                 early_quit = (
-                    target_rows >= 20
-                    and len(state["rows"]) < min_acceptable
-                    and turn < max_turns - 2
-                    and state["finish_rejects"] < 2
+                    turn < max_turns - 2
+                    and ((target_rows >= 20 and len(state["rows"]) < min_acceptable and state["finish_rejects"] < 2)
+                         or (needs_coverage and state["finish_rejects"] == 0))
                 )
                 if early_quit:
                     state["finish_rejects"] += 1
-                    tbl_diag = {tid: len(tbl["order"]) for tid, tbl in table_store.items()}
                     result = {
                         "ok": False,
-                        "working_tables": tbl_diag,
+                        "working_tables": {tid: len(tbl["order"]) for tid, tbl in table_store.items()},
                         "searches_used": state["search_count"],
+                        "missing_required_fields": state["missing_required_fields"],
                         "reason": (
-                            f"Too early to finish: only {len(state['rows'])}/{target_rows} rows saved after "
-                            f"{state['search_count']} search(es) (working tables: {tbl_diag}). "
-                            "You still have turns and budget left—scale up BOTH sides before finishing! "
-                            "(1) Run fresh searches for larger comprehensive databases/charts (200-500+ entries) and stack "
-                            "them into T1 via extract_bulk_from_url(..., append_to_table='T1'); "
-                            "(2) Search for empirical/clinical trials covering the UNMATCHED bridge-variable ranges "
-                            "(e.g., low/medium/high doses or missing bands) and append their arms/timepoints into T2 via "
-                            "keenable_fetch + add_table_rows(table_id='T2', allow_duplicate_keys=true); "
-                            "(3) Call join_and_commit_tables(left_table='T1', right_table='T2', ...) again—deduplication "
-                            "automatically keeps your existing rows and appends all newly matched rows!"
+                            f"Only {len(state['rows'])}/{target_rows} rows passed validation. "
+                            "Use targeted Keenable searches to close the remaining evidence gaps. "
+                            "Match the requested record grain. If coverage is genuinely limited, explain it in the finish summary."
                         ),
                     }
                 else:
@@ -1780,6 +1798,13 @@ def run_orchestrator(
                 ),
             })
 
+        if finished and not state["rows"] and not source_attempted and not retried_empty_finish and turn + 1 < max_turns:
+            retried_empty_finish = True
+            finished = False
+            emit("orchestrator_retry")
+            tool_results.append({"type": "text", "text": (
+                "No rows were saved. Search for a better source or publisher data and try committing verified records."
+            )})
         messages.append({"role": "user", "content": tool_results})
 
         if finished or len(state["rows"]) >= target_rows:

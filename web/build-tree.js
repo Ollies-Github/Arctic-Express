@@ -1,14 +1,29 @@
 export const stages = [
-  {key: 1, id: 'plan', shape: 'square', name: 'Plan', description: 'Interpret the brief and define the required fields.'},
-  {key: 2, id: 'discover', shape: 'circle', name: 'Search', description: 'Locate candidate datasets, publisher pages, and images.'},
-  {key: 3, id: 'read', shape: 'document', name: 'Read', description: 'Retrieve source data and identify usable evidence.'},
-  {key: 4, id: 'compile', shape: 'diamond', name: 'Compile', description: 'Convert evidence into records and join compatible data.'},
-  {key: 5, id: 'verify', shape: 'hexagon', name: 'Validate', description: 'Check the records against the brief and their citations.'},
-  {key: 6, id: 'export', shape: 'tab', name: 'Export', description: 'Write the dataset and its provenance manifest.'},
-  {key: 7, id: 'payment', shape: 'pill', name: 'Deliver', description: 'Quote and release the full export through Creem.'},
+  {key: 1, id: 'plan', shape: 'square', name: 'Plan'},
+  {key: 2, id: 'discover', shape: 'circle', name: 'Search'},
+  {key: 3, id: 'read', shape: 'document', name: 'Read'},
+  {key: 4, id: 'compile', shape: 'diamond', name: 'Compile'},
+  {key: 5, id: 'verify', shape: 'hexagon', name: 'Validate'},
+  {key: 6, id: 'export', shape: 'tab', name: 'Export'},
+  {key: 7, id: 'payment', shape: 'pill', name: 'Deliver'},
 ];
 
 const stageById = new Map(stages.map(stage => [stage.id, stage]));
+const shortTitles = {
+  'Accept dataset brief': 'Brief accepted',
+  'Interpret the brief': 'Reading brief',
+  'Declare output schema': 'Drafting fields',
+  'Set the output fields': 'Fields defined',
+  'Search with Keenable': 'Keenable search',
+  'Shortlist source pages': 'Sources shortlisted',
+  'Read source pages': 'Keenable fetch',
+  'Check available pages': 'Keenable pages read',
+  'Read from the publisher': 'Publisher data',
+  'Run compiler pass': 'Compile records',
+  'Join and compile tables': 'Join tables',
+  'Write dataset and manifest': 'Files written',
+  'Quote calculated': 'Quote ready',
+};
 const height = branch => branch?.height ?? 0;
 
 function branchFor(stage, left = null, right = null) {
@@ -72,10 +87,11 @@ export function evidenceLink(url, name) {
   return element('span', name || 'Source unavailable');
 }
 
-export function createBuildTree({container, heading, resetFilter, log, size, plan}) {
+export function createBuildTree({container, size}) {
   const nodes = new Map();
   const events = new Map();
-  const timeline = [];
+  let plan = null;
+  let providerUsage = null;
   let selected = null;
   let active = null;
   let mode = 'ready';
@@ -83,13 +99,18 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
   let layoutFrame = null;
   let linkFrame = null;
   let linkMotionEnd = 0;
-  let activityFrame = null;
+  let detailFrame = null;
   const links = element('canvas', '', 'bst-links');
   links.setAttribute('aria-hidden', 'true');
   const ink = links.getContext('2d');
   const root = element('ol', '', 'bst-root');
   container.append(links, root);
-  resetFilter.addEventListener('click', () => select(null));
+  container.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !selected) return;
+    event.preventDefault();
+    nodes.get(selected).button.focus({preventScroll: true});
+    select(null);
+  });
 
   function drawLinks() {
     linkFrame = null;
@@ -116,7 +137,7 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
         const end = boxes.get(child.stage.id);
         const x1 = start.left + start.width / 2 - bounds.left;
         const x2 = end.left + end.width / 2 - bounds.left;
-        const y1 = nodes.get(parent.stage.id).button.getBoundingClientRect().bottom - bounds.top;
+        const y1 = nodes.get(parent.stage.id).card.getBoundingClientRect().bottom - bounds.top;
         const y2 = end.top - bounds.top;
         const elbow = (y1 + y2) / 2;
         ink.strokeStyle = tones.get(child.stage.id) || muted;
@@ -133,7 +154,7 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     }
 
     function onPath(branch) {
-      return branch && nodes.get(branch.stage.id).button.parentElement.dataset.path === 'true';
+      return branch && nodes.get(branch.stage.id).card.parentElement.dataset.path === 'true';
     }
 
     connect(topology);
@@ -148,16 +169,30 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
 
   function nodeFor(stage) {
     if (nodes.has(stage.id)) return nodes.get(stage.id);
+    const card = element('div', '', 'bst-stage');
+    card.dataset.stage = stage.id;
     const button = element('button', '', 'bst-node');
     button.type = 'button';
-    button.setAttribute('aria-controls', log.id);
-    button.dataset.stage = stage.id;
+    const summary = element('span', '', 'node-summary');
+    summary.id = `${container.id}-${stage.id}-summary`;
+    const preview = element('span', '', 'node-preview');
+    preview.id = `${container.id}-${stage.id}-preview`;
+    const detail = element('div', '', 'node-detail');
+    detail.id = `${container.id}-${stage.id}-details`;
+    detail.hidden = true;
+    detail.tabIndex = 0;
+    detail.setAttribute('role', 'region');
+    detail.setAttribute('aria-label', `${stage.name} details`);
+    button.setAttribute('aria-controls', detail.id);
+    button.setAttribute('aria-describedby', `${summary.id} ${preview.id}`);
+    button.setAttribute('aria-expanded', 'false');
     const glyph = element('span', '', 'node-glyph');
     glyph.dataset.shape = stage.shape;
     glyph.setAttribute('aria-hidden', 'true');
-    button.append(glyph, element('span', stage.name, 'node-label'));
+    button.append(glyph, element('span', stage.name, 'node-label'), summary, preview);
     button.addEventListener('click', () => select(selected === stage.id ? null : stage.id));
-    const node = {button, glyph};
+    card.append(button, detail);
+    const node = {card, button, glyph, summary, preview, detail};
     nodes.set(stage.id, node);
     return node;
   }
@@ -167,7 +202,7 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     const item = element('li', '', 'bst-subtree');
     item.dataset.stage = stage.id;
     item.dataset.side = side;
-    item.append(nodeFor(stage).button);
+    item.append(nodeFor(stage).card);
     if (left || right) {
       const children = element('ol', '', 'bst-children');
       if (left) children.append(renderBranch(left, 'left'));
@@ -181,13 +216,14 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     if (layoutFrame !== null) cancelAnimationFrame(layoutFrame);
     layoutFrame = null;
     const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const mounted = [...root.querySelectorAll('.bst-node')];
-    const before = motion ? new Map(mounted.map(button => [button, button.getBoundingClientRect()])) : new Map();
-    for (const button of mounted) button.getAnimations().forEach(animation => animation.cancel());
+    const mounted = [...root.querySelectorAll('.bst-stage')];
+    const before = motion ? new Map(mounted.map(card => [card, card.getBoundingClientRect()])) : new Map();
+    for (const card of mounted) card.getAnimations().forEach(animation => animation.cancel());
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     topology = observedTree(events);
     root.replaceChildren();
     container.dataset.empty = String(!topology);
+    container.dataset.open = String(Boolean(selected));
     size.textContent = events.size ? `${events.size} of ${stages.length}` : '';
     linkMotionEnd = 0;
     if (!topology) {
@@ -198,18 +234,18 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     if (focused && root.contains(focused)) focused.focus({preventScroll: true});
     refreshNodes();
     if (motion) {
-      for (const button of root.querySelectorAll('.bst-node')) {
-        const previous = before.get(button);
+      for (const card of root.querySelectorAll('.bst-stage')) {
+        const previous = before.get(card);
         if (!previous) {
-          button.animate([{opacity: .45}, {opacity: 1}], {duration: 95, easing: 'ease-out'});
+          card.animate([{opacity: .45}, {opacity: 1}], {duration: 95, easing: 'ease-out'});
           continue;
         }
-        const now = button.getBoundingClientRect();
+        const now = card.getBoundingClientRect();
         const x = previous.left - now.left;
         const y = previous.top - now.top;
         if (Math.abs(x) > .5 || Math.abs(y) > .5) {
           const duration = 140;
-          button.animate(
+          card.animate(
             [{transform: `translate(${x}px, ${y}px)`}, {transform: 'none'}],
             {duration, easing: 'cubic-bezier(.2,.8,.2,1)'},
           );
@@ -232,6 +268,58 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     return mode === 'complete' ? 'Recorded' : 'Observed';
   }
 
+  function summaryFor(id) {
+    const entries = events.get(id);
+    const last = entries.at(-1);
+    if (id === 'plan' && plan?.tables?.length) {
+      const fields = new Set(plan.tables.flatMap(table => (table.fields || []).map(field => field.name))).size;
+      if (fields) return `${fields} ${fields === 1 ? 'field' : 'fields'} planned`;
+    }
+    if (id === 'discover') {
+      const recordedQueries = entries.filter(entry => entry.title === 'Search with Keenable' &&
+        entry.detail && !/^Compiler pass \d+\.$/.test(entry.detail)).length;
+      const queries = mode === 'complete' ? providerUsage?.search_calls ?? recordedQueries
+        : Math.max(recordedQueries, providerUsage?.search_calls || 0);
+      if (queries) return `${queries} Keenable ${queries === 1 ? 'search' : 'searches'}`;
+    }
+    if (id === 'read') {
+      const requested = entries.reduce((total, entry) => {
+        if (!['Read source pages', 'Fetch with Keenable'].includes(entry.title)) return total;
+        return total + Number(entry.detail?.match(/^Requested (\d+) pages/)?.[1] || 0);
+      }, 0);
+      const pages = mode === 'complete' ? providerUsage?.pages_requested ?? requested
+        : Math.max(requested, providerUsage?.pages_requested || 0);
+      if (pages) return `Keenable · ${pages} requested`;
+      const sources = new Set(entries.filter(entry => entry.link && entry.state !== 'notice').map(entry => entry.link)).size;
+      if (sources) return `${sources} ${sources === 1 ? 'source' : 'sources'} read`;
+    }
+    if (id === 'compile') {
+      const match = last.detail?.match(/\b([\d,]+) output rows/);
+      if (match) return `${match[1]} rows joined`;
+    }
+    if (id === 'verify') {
+      const match = last.detail?.match(/^([\d,]+) exported rows\./);
+      if (match) return `${match[1]} validated`;
+    }
+    if (id === 'export' && /^dataset\.(jsonl|zip)$/.test(last.detail || '')) return last.detail;
+    return shortTitles[last.title] || last.title;
+  }
+
+  function previewFor(id) {
+    const entries = events.get(id);
+    const last = entries.at(-1);
+    if (id === 'plan') {
+      const fields = plan?.tables?.flatMap(table => (table.fields || []).map(field => field.name.replaceAll('_', ' '))) || [];
+      return fields.length ? fields.slice(0, 3).join(', ') : last.detail;
+    }
+    if (id === 'discover') {
+      return entries.findLast(entry => entry.title === 'Search with Keenable' && !/^Compiler pass \d+\.$/.test(entry.detail || ''))?.detail || last.detail;
+    }
+    if (id === 'read') return entries.findLast(entry => entry.link)?.title || last.detail;
+    if (id === 'verify') return last.detail?.match(/([\d,]+) rejected\./)?.[0] || last.detail;
+    return /^Compiler pass \d+\.$/.test(last.detail || '') ? '' : last.detail;
+  }
+
   function refreshNodes() {
     const key = stageById.get(selected || active)?.key;
     const path = new Set();
@@ -239,22 +327,33 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
       path.add(cursor.stage.id);
       if (key === cursor.stage.key) break;
     }
-    for (const [id, {button}] of nodes) {
+    for (const [id, {card, button, summary, preview, detail}] of nodes) {
       if (!root.contains(button)) continue;
       const label = stateFor(id);
-      button.dataset.state = label.toLowerCase().replaceAll(' ', '-');
+      card.dataset.state = label.toLowerCase().replaceAll(' ', '-');
       button.setAttribute('aria-label', `${stageById.get(id).name}, ${label.toLowerCase()}`);
-      button.parentElement.dataset.path = String(path.has(id));
-      button.setAttribute('aria-pressed', String(id === selected));
+      card.parentElement.dataset.path = String(path.has(id));
+      button.setAttribute('aria-expanded', String(id === selected));
+      detail.hidden = id !== selected;
+      const caption = summaryFor(id);
+      if (summary.textContent !== caption) {
+        summary.textContent = caption;
+        summary.title = caption;
+      }
+      const example = previewFor(id)?.trim() || '';
+      if (preview.textContent !== example) {
+        preview.textContent = example;
+        preview.title = example;
+      }
+      preview.hidden = !example || example === caption;
     }
     scheduleLinks();
   }
 
-  function describe(entry, showStage = false) {
-    const item = element('li', '', 'stage-event');
-    const stage = stageById.get(entry.phase);
-    if (showStage && stage) item.append(element('span', stage.name, 'activity-stage'));
-    item.append(entry.link ? evidenceLink(entry.link, entry.title) : element('strong', entry.title));
+  function describe(entry) {
+    const item = element('li', '', 'node-event');
+    const title = shortTitles[entry.title] || entry.title;
+    item.append(entry.link ? evidenceLink(entry.link, title) : element('strong', title));
     if (entry.detail) item.append(element('p', entry.detail));
     if (entry.children?.length) {
       const list = element('ol');
@@ -264,36 +363,47 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     return item;
   }
 
-  function refreshActivity() {
-    if (activityFrame !== null) cancelAnimationFrame(activityFrame);
-    activityFrame = null;
-    const stage = stageById.get(selected);
-    const visible = stage ? events.get(stage.id) : timeline;
-    heading.textContent = stage ? `${stage.name} activity` : 'Activity';
-    resetFilter.hidden = !stage;
-    log.replaceChildren();
-    if (!visible.length) {
-      log.append(element('li', 'No events recorded yet.', 'empty-log'));
-      return;
+  function refreshDetails() {
+    if (detailFrame !== null) cancelAnimationFrame(detailFrame);
+    detailFrame = null;
+    const node = nodes.get(selected);
+    if (!node) return;
+    const entries = events.get(selected);
+    const {detail} = node;
+    const scroll = detail.scrollTop;
+    const activeLink = detail.contains(document.activeElement) ? document.activeElement.href : null;
+    const list = element('ol', '', 'node-events');
+    const visible = entries.filter(entry => entry.title !== 'Run compiler pass' && !/^Compiler pass \d+\.$/.test(entry.detail || ''));
+    const eventsToShow = visible.length ? visible : entries;
+    detail.replaceChildren();
+    if (selected === 'plan' && plan?.reasoning) {
+      const full = plan.reasoning.trim();
+      const compact = full.split(/\s+/).length > 34 ? full.replace(/\s*\([^()]*\)/g, '') : full;
+      const words = compact.trim().split(/\s+/);
+      const note = element('p', words.slice(0, 34).join(' ') + (words.length > 34 ? '…' : ''), 'node-plan');
+      note.title = full;
+      detail.append(note);
     }
-    for (const entry of visible.slice(-80).reverse()) log.append(describe(entry, !stage));
-    if (visible.length > 80) log.append(element('li', 'Showing the most recent 80 events.', 'empty-log'));
+    for (const entry of eventsToShow.slice(-80).reverse()) list.append(describe(entry));
+    if (eventsToShow.length > 80) list.append(element('li', 'Most recent 80 events', 'node-event'));
+    detail.append(list);
+    detail.scrollTop = scroll;
+    if (activeLink) [...detail.querySelectorAll('a')].find(link => link.href === activeLink)?.focus({preventScroll: true});
   }
 
   function setPlan(value) {
-    const full = typeof value === 'string' ? value.trim() : '';
-    const limit = 34;
-    const compact = full.split(/\s+/).length > limit ? full.replace(/\s*\([^()]*\)/g, '') : full;
-    const words = compact.trim() ? compact.trim().split(/\s+/) : [];
-    plan.textContent = words.slice(0, limit).join(' ') + (words.length > limit ? '…' : '');
-    plan.title = full;
-    plan.parentElement.hidden = !plan.textContent;
+    plan = value ?? null;
+    refreshNodes();
+    if (selected === 'plan') refreshDetails();
   }
 
   function select(stageId) {
     selected = stageId;
-    refreshNodes();
-    refreshActivity();
+    refreshDetails();
+    paint(true);
+    if (stageId && container.clientWidth > container.parentElement.clientWidth) {
+      nodes.get(stageId).card.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
   }
 
   function normalize(entry) {
@@ -308,13 +418,8 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     if (first) events.set(entry.phase, []);
     const group = events.get(entry.phase);
     const same = entry.phase === 'payment' && group.findIndex(event => event.title === entry.title);
-    if (typeof same === 'number' && same >= 0) {
-      timeline[timeline.indexOf(group[same])] = entry;
-      group[same] = entry;
-    } else {
-      group.push(entry);
-      timeline.push(entry);
-    }
+    if (typeof same === 'number' && same >= 0) group[same] = entry;
+    else group.push(entry);
     if (follow && mode === 'running') active = entry.phase;
     if (restoring) return;
     if (first) {
@@ -322,26 +427,31 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
       else paint();
     }
     refreshNodes();
-    if ((!selected || selected === entry.phase) && activityFrame === null) {
-      activityFrame = requestAnimationFrame(refreshActivity);
+    if (selected === entry.phase && detailFrame === null) {
+      detailFrame = requestAnimationFrame(refreshDetails);
     }
   }
 
   paint();
-  refreshActivity();
 
   return {
     add,
     setPlan,
+    setProviderUsage(value) {
+      if (providerUsage === value) return;
+      providerUsage = value;
+      refreshNodes();
+    },
     reset(nextMode = 'ready') {
       events.clear();
       nodes.clear();
-      timeline.length = 0;
+      selected = null;
       active = null;
       mode = nextMode;
-      setPlan();
+      plan = null;
+      providerUsage = null;
+      refreshDetails();
       paint();
-      select(null);
     },
     finish(nextMode) {
       mode = nextMode;
@@ -352,7 +462,6 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
       this.reset('complete');
       steps.forEach(entry => add(entry, false, true));
       paint();
-      refreshActivity();
     },
   };
 }

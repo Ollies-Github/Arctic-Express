@@ -60,9 +60,9 @@ def workflow_step(event, info):
     if event == "search_complete":
         return step("discover", "Shortlist source pages", f"{info['selected']} selected from {info['matches']} results.")
     if event == "fetch":
-        return step("read", "Read source pages", f"Requested {info['count']} pages.", state="active")
+        return step("read", "Fetch with Keenable", f"Requested {info['count']} pages.", state="active")
     if event == "fetch_complete":
-        return step("read", "Check available pages", f"Read {info['available']} of {info['count']} requested pages.")
+        return step("read", "Keenable pages read", f"Read {info['available']} of {info['count']} requested pages.")
     if event in {"source", "dataset_source", "source_skipped"}:
         source = info["source"]
         url = source.get("url") or ""
@@ -75,7 +75,9 @@ def workflow_step(event, info):
         return step("discover" if event == "dataset_source" else "read", source.get("title") or url, detail, link=link,
                     state="notice" if event == "source_skipped" else "done")
     if event == "direct_evidence":
-        return step("read", "Read from the publisher", f"Used {info['count']} indexed records or publisher files directly.")
+        return step("read", "Read from the publisher", f"{info['count']} indexed records or publisher files.")
+    if event == "orchestrator_retry":
+        return step("discover", "Continue source discovery", "The first attempt ended with no verified rows.", state="active")
     if event == "atlas":
         return step("compile", "Join the pinned source snapshots", f"{info['available']} matching records. {info['join']}")
     if event == "compiler_table":
@@ -106,6 +108,8 @@ def workflow_step(event, info):
     if event == "validation_batch":
         return step("verify", "Check rows against cited evidence",
                     f"{info['accepted']:,} accepted in this batch. {info['total']:,} saved in total.")
+    if event == "row_rejected" and info.get("fields"):
+        return step("verify", "Reject unsupported fields", ", ".join(info["fields"]), state="notice")
     if event == "monitor_created":
         return step("discover", "Register a Keenable source monitor")
     if event == "export_pruned":

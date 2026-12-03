@@ -289,8 +289,14 @@ class Workspace(BaseHTTPRequestHandler):
                         "rows": total_rows,
                         "requested_rows": int(data.get("requested_rows") or total_rows),
                         "rejected_rows": data.get("rejected_rows"),
+                        "missing_field_counts": data.get("missing_field_counts", {}),
                         "sources_seen": data.get("sources_seen"),
                         "unstructured_lines_parsed": data.get("unstructured_lines_parsed"),
+                        "daily_observations": data.get("daily_observations"),
+                        "analysis_note": data.get("analysis_note") or (
+                            data.get("orchestrator_summary") if total_rows < int(data.get("requested_rows") or total_rows)
+                            else None
+                        ),
                         "created_at": data.get("created_at"),
                         "stop_reason": data.get("stop_reason"),
                         "download_filename": data.get("download_filename"),
