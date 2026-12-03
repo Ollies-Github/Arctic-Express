@@ -59,7 +59,7 @@ function element(tag, label, name) {
 for (const [field, key] of [[rowsInput, 'dataset-rows'],
   [keenableBudget, 'dataset-keenable-budget'], [claudeBudget, 'dataset-claude-budget']]) {
   const saved = sessionStorage.getItem(key);
-  if (saved !== null && !(key === 'dataset-claude-budget' && saved === '0.10')) field.value = saved;
+  if (saved !== null && !(key === 'dataset-claude-budget' && (saved === '0.10' || saved === '0.50'))) field.value = saved;
   field.addEventListener('input', () => sessionStorage.setItem(key, field.value));
 }
 

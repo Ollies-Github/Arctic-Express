@@ -627,6 +627,221 @@ class OrchestratorTests(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
 
+    def test_bulk_extract_splits_chunk_on_output_limit(self):
+        """When Haiku hits OutputLimit on a dense table chunk, extract_bulk_from_url halves and retries instead of dropping rows."""
+        class OutputLimit(Exception):
+            pass
+
+        table_lines = [
+            "| Drink | Serving | Caffeine |",
+            "|---|---|---|",
+            "| Red Bull | 8.4 fl oz | 80 mg |",
+            "| Monster | 16 fl oz | 160 mg |",
+            "| Celsius | 12 fl oz | 200 mg |",
+            "| Bang | 16 fl oz | 300 mg |",
+        ]
+        page_text = "\n".join(table_lines) + "\n" + ("Additional note about energy drinks and caffeine content.\n" * 3)
+        calls = []
+
+        def fake_chunk_extract(sys_p, payload, schema, max_tok):
+            chunk = payload["chunk"]
+            calls.append(chunk)
+            # Simulate OutputLimit whenever a chunk has all 4 drinks at once!
+            if "Red Bull" in chunk and "Bang" in chunk:
+                raise OutputLimit("max_tokens reached")
+            rows = []
+            for name, oz, mg in [("Red Bull", 248.4, 80), ("Monster", 473.2, 160), ("Celsius", 354.9, 200), ("Bang", 473.2, 300)]:
+                if name in chunk:
+                    rows.append({
+                        "key": name,
+                        "quote": f"| {name} |",
+                        "fields": [
+                            {"name": "drink_name", "value": name},
+                            {"name": "serving_ml", "value": oz},
+                            {"name": "caffeine_mg", "value": mg},
+                        ],
+                    })
+            return {"rows": rows}
+
+        turns = iter([
+            {
+                "content": [{
+                    "type": "tool_use",
+                    "id": "e1",
+                    "name": "extract_bulk_from_url",
+                    "input": {
+                        "url": "https://drinks.example/chart",
+                        "table_name": "drinks",
+                        "key_field": "drink_name",
+                        "columns": [
+                            {"name": "drink_name", "kind": "text", "description": "Drink name"},
+                            {"name": "serving_ml", "kind": "number", "description": "Serving ml"},
+                            {"name": "caffeine_mg", "kind": "number", "description": "Caffeine mg"},
+                        ],
+                    },
+                }]
+            },
+            {
+                "content": [
+                    {"type": "tool_use", "id": "e2", "name": "commit_table", "input": {"table_id": "T1"}},
+                    {"type": "tool_use", "id": "e3", "name": "finish_dataset", "input": {"summary": "ok"}},
+                ]
+            },
+        ])
+
+        committed = []
+        orchestrator.run_orchestrator(
+            brief="Energy drinks caffeine table",
+            target_rows=10,
+            call_claude_tools=lambda sys, msgs, tools: next(turns),
+            keenable_search_fn=lambda *a, **k: [],
+            keenable_fetch_fn=lambda urls, **k: [{"url": urls[0], "title": "Drinks Chart", "content": page_text}],
+            read_image_api=lambda u: None,
+            read_image_bytes=lambda u: b"",
+            ask_vision=lambda *a, **k: {"best_index": None, "reason": "unused"},
+            create_monitor_fn=lambda **k: {},
+            emit=lambda *a, **k: None,
+            save_photo_fn=lambda rid, data, ext: f"images/{rid}.{ext}",
+            on_row_committed=committed.append,
+            extract_chunk_fn=fake_chunk_extract,
+        )
+        self.assertGreaterEqual(len(calls), 3)  # 1 failed full chunk + 2 halved retries
+        self.assertEqual(len(committed), 4)
+        # Also verify fl oz -> ml unit conversion grounded serving_ml cleanly!
+        by_name = {r["data"]["drink_name"]: r["data"] for r in committed}
+        self.assertAlmostEqual(by_name["Red Bull"]["serving_ml"], 248.4, places=1)
+        self.assertEqual(by_name["Bang"]["caffeine_mg"], 300)
+
+    def test_add_table_rows_and_nearest_number_round_robin_join(self):
+        """add_table_rows builds T2 from fetched PMC passages and nearest_number joins round-robin with dual citations."""
+        pmc_text = (
+            "In Study A (60 min post-dose), 160 mg caffeine increased heart rate by 4.2 bpm from baseline 64 bpm.\n\n"
+            "In Study B (120 min post-dose), 160 mg energy drink changed heart rate by 6.1 bpm from baseline 66 bpm.\n\n"
+            "In Study C (60 min post-dose), 80 mg Red Bull changed heart rate by 2.5 bpm from baseline 62 bpm."
+        )
+        drinks_text = (
+            "| Drink | Caffeine |\n|---|---|\n"
+            "| [Red Bull](https://drinks.example/red-bull) | 80 mg |\n"
+            "| [Monster](https://drinks.example/monster) | 160 mg |\n"
+            "| [Rockstar](https://drinks.example/rockstar) | 160 mg |\n"
+            "Comprehensive caffeine chart for energy drinks."
+        )
+        turns = iter([
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t1",
+                        "name": "extract_bulk_from_url",
+                        "input": {
+                            "url": "https://drinks.example/list",
+                            "table_name": "drinks",
+                            "key_field": "drink_name",
+                            "append_to_table": "T1",
+                            "columns": [
+                                {"name": "drink_name", "kind": "text", "description": "Drink"},
+                                {"name": "caffeine_mg", "kind": "number", "description": "Caffeine mg"},
+                            ],
+                        },
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "t2",
+                        "name": "keenable_fetch",
+                        "input": {"urls": ["https://pmc.example/trials"], "focus_terms": ["bpm", "mg"]},
+                    },
+                ]
+            },
+            {
+                "content": [{
+                    "type": "tool_use",
+                    "id": "t3",
+                    "name": "add_table_rows",
+                    "input": {
+                        "table_id": "T2",
+                        "table_name": "clinical_hr",
+                        "key_field": "caffeine_mg",
+                        "allow_duplicate_keys": True,
+                        "rows": [
+                            {
+                                "label": "Study A 160mg",
+                                "data": {"caffeine_mg": 160, "hr_change_bpm": 4.2, "baseline_hr_bpm": 64, "time_min": 60},
+                                "citations": [{"evidence_id": "E1", "quote": "160 mg caffeine increased heart rate by 4.2 bpm from baseline 64 bpm", "fields": ["caffeine_mg", "hr_change_bpm", "baseline_hr_bpm", "time_min"]}],
+                            },
+                            {
+                                "label": "Study B 160mg",
+                                "data": {"caffeine_mg": 160, "hr_change_bpm": 6.1, "baseline_hr_bpm": 66, "time_min": 120},
+                                "citations": [{"evidence_id": "E1", "quote": "160 mg energy drink changed heart rate by 6.1 bpm from baseline 66 bpm", "fields": ["caffeine_mg", "hr_change_bpm", "baseline_hr_bpm", "time_min"]}],
+                            },
+                            {
+                                "label": "Study C 80mg",
+                                "data": {"caffeine_mg": 80, "hr_change_bpm": 2.5, "baseline_hr_bpm": 62, "time_min": 60},
+                                "citations": [{"evidence_id": "E1", "quote": "80 mg Red Bull changed heart rate by 2.5 bpm from baseline 62 bpm", "fields": ["caffeine_mg", "hr_change_bpm", "baseline_hr_bpm", "time_min"]}],
+                            },
+                        ],
+                    },
+                }]
+            },
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t4",
+                        "name": "join_and_commit_tables",
+                        "input": {
+                            "left_table": "T1",
+                            "right_table": "T2",
+                            "left_key": "caffeine_mg",
+                            "right_key": "caffeine_mg",
+                            "join_mode": "nearest_number",
+                            "max_rel_diff": 0.25,
+                            "max_matches_per_left": 2,
+                            "join_basis": "Matched drink caffeine dose to clinical trial dose arms",
+                        },
+                    },
+                    {"type": "tool_use", "id": "t5", "name": "finish_dataset", "input": {"summary": "done"}},
+                ]
+            },
+        ])
+
+        def fake_fetch(urls, **k):
+            u = urls[0]
+            if "pmc" in u:
+                return [{"url": u, "title": "PMC Clinical Trials", "content": pmc_text}]
+            return [{"url": u, "title": "Drinks List", "content": drinks_text}]
+
+        def fake_chunk_extract(sys_p, payload, schema, max_tok):
+            return {"rows": [
+                {"key": "Red Bull", "quote": "Red Bull | 80 mg", "fields": [{"name": "drink_name", "value": "Red Bull"}, {"name": "caffeine_mg", "value": 80}]},
+                {"key": "Monster", "quote": "Monster | 160 mg", "fields": [{"name": "drink_name", "value": "Monster"}, {"name": "caffeine_mg", "value": 160}]},
+                {"key": "Rockstar", "quote": "Rockstar | 160 mg", "fields": [{"name": "drink_name", "value": "Rockstar"}, {"name": "caffeine_mg", "value": 160}]},
+            ]}
+
+        committed = []
+        orchestrator.run_orchestrator(
+            brief="Predict energy drink from heart rate",
+            target_rows=5,
+            call_claude_tools=lambda sys, msgs, tools: next(turns),
+            keenable_search_fn=lambda *a, **k: [],
+            keenable_fetch_fn=fake_fetch,
+            read_image_api=lambda u: None,
+            read_image_bytes=lambda u: b"",
+            ask_vision=lambda *a, **k: {"best_index": None, "reason": "unused"},
+            create_monitor_fn=lambda **k: {},
+            emit=lambda *a, **k: None,
+            save_photo_fn=lambda rid, data, ext: f"images/{rid}.{ext}",
+            on_row_committed=committed.append,
+            extract_chunk_fn=fake_chunk_extract,
+        )
+        # 3 drinks: Red Bull matches 1 arm (80 mg), Monster & Rockstar each match 2 distinct 160 mg arms => 5 rows total!
+        self.assertEqual(len(committed), 5)
+        # First 3 rows must be round-robin rank-0 covering all 3 distinct drinks!
+        self.assertEqual([r["data"]["drink_name"] for r in committed[:3]], ["Red Bull", "Monster", "Rockstar"])
+        # All 5 rows have dual references (drinks.example + pmc.example) and non-null HR change!
+        for r in committed:
+            self.assertEqual(len(r["references"]), 2)
+            self.assertIsNotNone(r["data"]["hr_change_bpm"])
+
 
 if __name__ == "__main__":
     unittest.main()
