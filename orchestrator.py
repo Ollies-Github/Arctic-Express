@@ -171,6 +171,80 @@ TOOLS = [
         },
     },
     {
+        "name": "extract_bulk_from_url",
+        "description": (
+            "Fetch the FULL document (up to 120,000 chars: web page, Wikipedia table, government/CDC/WHO PDF, or CSV) "
+            "and extract ALL structured rows across the entire document in parallel into a working table (`T1`, `T2`, ...). "
+            "Use this whenever a page contains a multi-row table or list (e.g., 50 US states, 190 countries, 40 plant species) "
+            "or whenever target_rows >= 10! You can pass `append_to_table` (e.g. 'T1') to stack rows from multiple URLs into one table."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "table_name": {"type": "string"},
+                "key_field": {"type": "string", "description": "Primary entity or join key column (e.g. state, country, species)"},
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "kind": {"type": "string", "enum": ["text", "category", "list", "number", "boolean"]},
+                            "description": {"type": "string"},
+                        },
+                        "required": ["name", "kind", "description"],
+                    },
+                },
+                "append_to_table": {"type": ["string", "null"], "description": "Optional existing table_id (e.g. T1) to append rows into"},
+                "max_rows": {"type": "integer", "minimum": 1, "maximum": 500},
+            },
+            "required": ["url", "table_name", "key_field", "columns"],
+        },
+    },
+    {
+        "name": "join_and_commit_tables",
+        "description": (
+            "Inner-join two extracted working tables (`left_table` and `right_table`, e.g. T1 and T2) on a shared normalized key "
+            "(such as US state, country, species, or nearest numeric bridge) and commit ALL matched rows with dual-source citations "
+            "and 0% null on the joined variables. Set `attach_photos=true` to also attach vision-verified photos in parallel."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "left_table": {"type": "string"},
+                "right_table": {"type": "string"},
+                "left_key": {"type": "string"},
+                "right_key": {"type": "string"},
+                "join_mode": {"type": "string", "enum": ["exact_normalized", "nearest_number"]},
+                "join_basis": {"type": "string", "description": "Short explanation of how the two tables were joined"},
+                "attach_photos": {"type": "boolean"},
+                "photo_entity_field": {"type": "string"},
+                "visual_subject": {"type": "string"},
+                "max_rows": {"type": "integer", "minimum": 1, "maximum": 1000},
+            },
+            "required": ["left_table", "right_table", "left_key", "right_key"],
+        },
+    },
+    {
+        "name": "commit_table",
+        "description": (
+            "Commit verified rows directly from a single extracted working table (`T1`, etc.) to the final dataset export. "
+            "Set `attach_photos=true` to automatically find and vision-verify open photos for every row in parallel!"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "table_id": {"type": "string"},
+                "attach_photos": {"type": "boolean"},
+                "photo_entity_field": {"type": "string", "description": "Column containing the species/object name to photograph"},
+                "visual_subject": {"type": "string", "description": "Optional visual qualifier (e.g. leaf, mushroom, flower)"},
+                "max_rows": {"type": "integer", "minimum": 1, "maximum": 1000},
+            },
+            "required": ["table_id"],
+        },
+    },
+    {
         "name": "finish_dataset",
         "description": "Finish the dataset build once you have committed the target number of verified rows (or exhausted good evidence).",
         "input_schema": {
@@ -183,42 +257,118 @@ TOOLS = [
     },
 ]
 
-SYSTEM_PROMPT = """You are an autonomous Dataset Orchestrator. Your job is to turn ANY user request—whether a model idea ("predict Y from X"), a multimodal photo+attributes dataset, a time-aware comparison, or an obscure niche compilation—into a clean, verified, immediately workable structured dataset.
+BULK_CHUNK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "rows": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "key": {"type": "string"},
+                    "quote": {"type": "string"},
+                    "fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "name": {"type": "string"},
+                                "value": {
+                                    "anyOf": [
+                                        {"type": "string"},
+                                        {"type": "number"},
+                                        {"type": "boolean"},
+                                        {"type": "null"},
+                                        {"type": "array", "items": {"type": "string"}},
+                                    ]
+                                },
+                            },
+                            "required": ["name", "value"],
+                        },
+                    },
+                },
+                "required": ["key", "quote", "fields"],
+            },
+        }
+    },
+    "required": ["rows"],
+}
+
+SYSTEM_PROMPT = """You are an autonomous Dataset Orchestrator powered by extended thinking. Your job is to turn ANY user request—whether a predictive model ("predict/correlate Y from X"), a multimodal photo+attributes dataset, a time-aware comparison, or a large-scale niche compilation—into a clean, verified, low-null, immediately workable ML dataset.
 
 CORE OPERATING PRINCIPLES:
-1. THINK LIKE A DATA SCIENTIST, NOT A NAIVE SCRAPER:
-   - First call `set_plan` to design the exact columns needed for the user's goal.
-   - If the user describes a predictive model ("predict Y from X") where no single public table pairs X and Y directly, decompose the problem! Search for BOTH the entity/target profiles (with bridge attributes like caffeine_mg, capacity_mw, species, country) AND empirical measurements of the signal X (e.g., clinical trials, registries, benchmarks), then combine them into unified rows citing BOTH sources in `citations[]` and explaining the join in a `join_basis` column!
-   - If the user asks for photos/images along with attributes (e.g., leaves + region + toxicity), research CONCRETE NAMED entities (covering diverse classes—e.g., both toxic and non-toxic/edible!), make sure ALL requested attributes are filled (run a targeted follow-up `keenable_search` if an attribute like `native_region` was missing from your first source!), and call `find_verified_photo` for each entity!
+1. CHOOSE THE RIGHT SCALE STRATEGY:
+   - First call `set_plan` with a LEAN schema: include ONLY the columns the user asked for (plus join key if joining). NEVER add redundant `*_source` columns—per-cell provenance is stored automatically in `field_sources`!
+   - **FOR BULK / MULTI-ROW TABLES OR `target_rows >= 10`:** DO NOT hand-type rows one-by-one in `commit_rows`! Instead:
+     1) Use `keenable_search` in parallel to locate full multi-row tables, PDFs, Wikipedia lists, or government/research tables (e.g., all 50 US states, all 190 countries, 50+ plant species).
+     2) Call `extract_bulk_from_url` on each rich URL to pull ALL rows from the entire 120k-char document into working tables (`T1`, `T2`, ...)—and use `append_to_table="T1"` to stack multiple lists into one big table!
+     3) For 2-variable correlations/models (`X vs Y`), call `join_and_commit_tables(T1, T2, ...)` to inner-join on normalized keys so EVERY row has BOTH X and Y grounded (near-0% nulls!).
+     4) For single-table or multimodal photo datasets (`photos + attributes`), call `commit_table("T1", attach_photos=true, photo_entity_field=..., visual_subject=...)` to verify photos in parallel and stream dozens of rows fast!
+   - **FOR SMALL/BESPOKE DATASETS (`target_rows <= 8`)** where facts live in prose across several pages, `keenable_fetch` + `find_verified_photo` + `commit_rows` works great too.
+
+2. GRANULARITY ALIGNMENT & PROXY VARIABLES (ZERO-SURRENDER CORRELATIONS):
+   - When pairing two domains (`X vs Y`, e.g. concerts in an area vs. hearing loss, or regional game sales vs. traffic incidents), BOTH tables MUST share the EXACT SAME geographic or entity granularity (e.g. both US states, OR both countries, OR both major cities).
+   - If your first table gives **US states** (e.g. CDC hearing loss by state), search specifically for **US state-level** data for the other side—do NOT fetch a city-level page and give up!
+   - If the literal X metric (e.g. exact annual concert count per state) isn't published as a clean table, use a closely related, authoritative published proxy at the matching granularity (e.g., *live music venues per state*, *BLS NAICS 711310 concert promoters/venues by state*, or *music festivals per state*), name the column accurately, and explain the proxy in `join_basis`.
+   - NEVER commit a dataset where an entire core requested variable (`X` or `Y`) is `null` across all rows while you still have turns and budget left!
+
+3. PARALLEL DISCOVERY & SOURCE QUALITY:
+   - Prefer open-access full-text tables and registries (`cdc.gov`, `who.int`, `bls.gov`, `census.gov`, `pmc.ncbi.nlm.nih.gov`, `en.wikipedia.org`, university/government tables, raw data pages) over JS-only dashboards or paywalled abstracts.
+   - Fire 2–4 `keenable_search` calls IN PARALLEL on Turn 1 covering EACH distinct domain facet immediately.
    - If the user asks for a time comparison or point-in-time historical data, pass `query_time` to `keenable_search`.
    - If the user asks for a self-updating / continuously refreshed dataset, also call `create_keenable_monitor`.
 
-2. PARALLEL MULTI-FACET DISCOVERY & SOURCE QUALITY:
-   - Prefer open-access full-text sources (e.g., pmc.ncbi.nlm.nih.gov, ncbi.nlm.nih.gov, wikipedia.org, government/university tables, manufacturer nutrition specs) over paywalled abstracts.
-   - On Turn 1, when a request spans 2+ distinct domains (e.g., geology + aviation disruption, engineering specs + human displacement, wood density + CITES conservation, aircraft specs + cabin physiology), fire 2–3 `keenable_search` calls IN PARALLEL covering EACH domain facet immediately—don't search only one facet and leave the second domain empty!
-   - Batch tool calls in parallel whenever helpful (e.g., multiple `keenable_search` calls at once, or multiple `find_verified_photo` calls in one turn!).
-   - When choosing which entities to include in a cross-domain dataset, prefer well-documented entities where evidence exists across ALL requested domains rather than committing mostly-empty rows (while still leaving genuinely unstated fields as `null`).
-
-3. ML-READY STRUCTURED VALUES (NO PROSE EXTRACTS IN FEATURE COLUMNS):
-   - NEVER paste raw sentences, verbose source extracts, or parenthetical caveats into `data` fields! Full verbatim prose belongs ONLY in `citations[].quote`.
-   - Normalize every `data` field to crisp, machine-usable values consistent across ALL rows:
-     * Category / label columns (e.g., `human_toxicity`, `edibility`, `sentiment`): pick a small canonical vocabulary in `set_plan` (`allowed_values`, e.g., `"toxic"`, `"moderately_toxic"`, `"non_toxic"`) and use ONLY those exact consistent labels across every row—never write `"Toxic / highly toxic"` on one row and `"Non-toxic to people (culinary herb)"` on another.
-     * Multi-value / geographic / tag columns (e.g., `native_regions`, `countries`, `active_compounds`): output a clean JSON array of short normalized items (e.g., `["Mediterranean", "Iran", "India", "Southern China"]` or `["oleandrin", "cardiac glycosides"]`)—strip filler words like `"native to"`, `"from ... to ..."`, or `"naturalized in"`.
-     * Numeric columns: output pure numbers (`80`, `3.7`, `1300000`) in a single consistent unit across all rows. Standard scale conversions (`1.3 million` -> `1300000`, `$1.7 billion` -> `1700000000`), standard unit conversions (`miles` -> `km`, `g/cm³` -> `kg/m³`, `°F` -> `°C`, `ft` -> `m`), ambient `0` (`ambient pressure` -> `0`), and exact percentages from cited counts (`40 of 46` -> `87.0`) are verified automatically when you cite the passage containing the underlying figures.
-     * Text / entity columns: concise canonical names (`"Nerium oleander"`, `"Oleander"`), not paragraphs.
-
-4. ZERO HALLUCINATION CONTRACT:
-   - Every committed row MUST cite real `evidence_id`s returned by `keenable_fetch` with exact 4-25 word verbatim quotes from those passages.
-   - When combining two sources on a single row (e.g., a product spec table + a clinical/empirical study), include BOTH `evidence_id`s in `citations[]` and map each source's `fields` cleanly—every numeric value in `data` MUST appear in (or convert directly from) one of that row's cited passages (otherwise the validator will null it out).
-   - Commit clean, distinct, non-duplicate entities covering diverse classes/values up to `target_rows`, then call `finish_dataset`.
+4. ML-READY STRUCTURED VALUES & ZERO HALLUCINATION CONTRACT:
+   - Keep `data` values concise and ML-ready: canonical category enums (`"toxic"` / `"non_toxic"`), clean string lists (`["Europe", "East Asia"]`), pure numbers (`80`, `1300000`, `86.96`). Full prose quotes belong ONLY in `citations[].quote`.
+   - Scale conversions (`1.3 million` -> `1300000`, `$1.7 billion` -> `1700000000`), unit conversions (`miles` -> `km`, `g/cm³` -> `kg/m³`, `°F` -> `°C`, `ft` -> `m`), ambient `0`, year spans (`2014-2016` -> `2015`), and exact percentages from cited counts (`40 of 46` -> `86.96`) are verified automatically.
+   - Do NOT call `finish_dataset` early after only a tiny handful of rows when `target_rows` is much larger and good tables/sources remain to be extracted!
 """
 
 
-def _truncate_for_model(obj, limit: int = 14000) -> str:
+def _truncate_for_model(obj, limit: int = 26000) -> str:
     text = json.dumps(obj, ensure_ascii=False)
     if len(text) <= limit:
         return text
     return text[:limit] + "... [truncated]"
+
+
+def _chunk_document(text: str, *, chunk_chars: int = 5500, max_chunks: int = 14) -> list[str]:
+    """Split a long fetched page/PDF/table into line-safe chunks preserving markdown table headers."""
+    lines = text.splitlines()
+    chunks: list[str] = []
+    buf: list[str] = []
+    buf_len = 0
+    active_header: list[str] = []
+
+    for line in lines:
+        stripped = line.strip()
+        # Track markdown table header + separator so every table chunk remains self-describing.
+        if stripped.startswith("|") and stripped.endswith("|"):
+            if re.fullmatch(r"[\|\s:\-]+", stripped) and buf:
+                active_header = [buf[-1], line]
+        elif not stripped:
+            active_header = []
+
+        if buf_len + len(line) + 1 > chunk_chars and buf:
+            chunk_text = "\n".join(buf).strip()
+            if len(chunk_text) >= 120:
+                chunks.append(chunk_text)
+                if len(chunks) >= max_chunks:
+                    return chunks
+            buf = list(active_header) if active_header else []
+            buf_len = sum(len(x) + 1 for x in buf)
+
+        buf.append(line)
+        buf_len += len(line) + 1
+
+    if buf and len(chunks) < max_chunks:
+        chunk_text = "\n".join(buf).strip()
+        if len(chunk_text) >= 120:
+            chunks.append(chunk_text)
+    return chunks
 
 
 def run_orchestrator(
@@ -235,6 +385,7 @@ def run_orchestrator(
     emit,
     save_photo_fn,
     on_row_committed,
+    extract_chunk_fn=None,
     max_turns: int | None = None,
     row_id_offset: int = 0,
     existing_labels: list[str] | None = None,
@@ -242,10 +393,11 @@ def run_orchestrator(
 ) -> dict:
     """Run Claude as the autonomous dataset orchestrator with deterministic quote/number verification."""
     if max_turns is None:
-        max_turns = max(12, min(20, 8 + target_rows // 3))
+        max_turns = max(12, min(18, 10 + (target_rows // 10)))
     store_lock = Lock()
     evidence_store: dict[str, tuple[dict, str]] = {}
     fetched_url_eids: dict[str, list[dict]] = {}
+    table_store: dict[str, dict] = {}
     photo_store: dict[str, tuple[dict, bytes, str]] = {}
     used_photo_hashes: set[str] = set()
     saved_sources: list[dict] = []
@@ -722,6 +874,421 @@ def run_orchestrator(
             "issues": issues[:8],
         }
 
+    def _clean_extracted_value(val, fname: str, all_nums: list[float], raw_nums: list[float]):
+        if val is None or val == "":
+            return None
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            if model_compiler.number_grounded(val, all_nums, field_name=fname, passage_groups=[raw_nums]):
+                return int(val) if float(val).is_integer() else round(float(val), 3)
+            return None
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, list):
+            out = []
+            for elem in val:
+                if elem is None:
+                    continue
+                txt = model_compiler.normalize_text(str(elem))[:120]
+                if txt and txt not in out:
+                    out.append(txt)
+            return out if out else None
+        return model_compiler.normalize_text(str(val))[:360]
+
+    def handle_extract_bulk_from_url(inp: dict) -> dict:
+        if extract_chunk_fn is None:
+            return {"error": "Bulk extractor is not configured on this server."}
+        url = (inp.get("url") or "").strip()
+        if not url.startswith("https://"):
+            return {"error": "Provide a valid https URL."}
+        table_name = str(inp.get("table_name") or "table").strip()[:80]
+        key_field = model_compiler.slugify(str(inp.get("key_field") or "entity")) or "entity"
+        raw_cols = inp.get("columns") or []
+        if isinstance(raw_cols, str):
+            try:
+                raw_cols = json.loads(raw_cols)
+            except ValueError:
+                raw_cols = []
+        col_specs = []
+        for c in (raw_cols if isinstance(raw_cols, list) else [])[:14]:
+            if isinstance(c, dict):
+                cname = model_compiler.slugify(str(c.get("name") or "")) or str(c.get("name") or "")
+                if cname:
+                    col_specs.append({
+                        "name": cname,
+                        "kind": str(c.get("kind") or "text"),
+                        "description": str(c.get("description") or ""),
+                    })
+            elif isinstance(c, str) and c.strip():
+                cname = model_compiler.slugify(c) or c.strip()
+                col_specs.append({"name": cname, "kind": "text", "description": ""})
+        if not col_specs:
+            return {"error": "Provide at least one column in columns[]."}
+        if not any(c["name"] == key_field for c in col_specs):
+            col_specs.insert(0, {"name": key_field, "kind": "text", "description": "Primary entity or join key"})
+        max_rows = max(1, min(int(inp.get("max_rows") or 120), 500))
+
+        pages = keenable_fetch_fn([url], max_chars=120000)
+        if not pages or len(pages[0].get("content") or "") < 150:
+            return {"error": f"Could not retrieve full text from {url}."}
+        page = pages[0]
+        text = page.get("content") or ""
+        actual_url = page.get("url") or url
+        title = page.get("title") or actual_url
+        provider = (urlsplit(actual_url).hostname or "").removeprefix("www.")
+        digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+        meta = {"url": actual_url, "title": title, "provider": provider, "sha256": digest}
+
+        chunks = _chunk_document(text, chunk_chars=5500, max_chunks=14)
+        with store_lock:
+            if digest not in seen_source_hashes:
+                seen_source_hashes.add(digest)
+                saved_sources.append(meta)
+                emit("source", source={"url": actual_url, "title": title}, evidence_blocks=len(chunks))
+
+        emit("generate", model="bulk_extractor", passages=len(chunks), requested=max_rows)
+        allowed_col_names = {c["name"] for c in col_specs}
+        sys_prompt = (
+            f"Extract ALL structured rows for table '{table_name}' from this document chunk.\n"
+            "RULES:\n"
+            "1. Extract EVERY distinct valid row present in the chunk (do not stop at 3-5 if there are 20+ rows!).\n"
+            "2. Use ONLY the EXACT column names in columns[]. Normalize categories cleanly, lists as short string arrays, "
+            "and numeric values as pure numbers in the requested unit.\n"
+            "3. Set key to the primary entity/join value (same as key_field).\n"
+            "4. Include a verbatim 4-25 word quote copied from the chunk proving this row.\n"
+            "5. Leave fields absent from the chunk as null. NEVER fabricate values."
+        )
+
+        def _extract_one(chunk: str) -> list[dict]:
+            payload = {
+                "brief": brief,
+                "table_name": table_name,
+                "key_field": key_field,
+                "columns": col_specs,
+                "source_title": title[:160],
+                "chunk": chunk,
+            }
+            try:
+                res = extract_chunk_fn(sys_prompt, payload, BULK_CHUNK_SCHEMA, 4200)
+            except Exception:
+                return []
+            all_nums = model_compiler.passage_numbers(chunk)
+            raw_nums = model_compiler.raw_passage_numbers(chunk)
+            verified = []
+            for item in (res.get("rows") or []):
+                quote = model_compiler.normalize_text(str(item.get("quote") or ""))
+                if not model_compiler.quote_in_passage(quote, chunk):
+                    continue
+                data = {}
+                for f in (item.get("fields") or []):
+                    fname = model_compiler.slugify(str(f.get("name") or ""))
+                    if fname not in allowed_col_names:
+                        continue
+                    data[fname] = _clean_extracted_value(f.get("value"), fname, all_nums, raw_nums)
+                key_val = data.get(key_field) or model_compiler.normalize_text(str(item.get("key") or ""))
+                if not key_val:
+                    continue
+                data.setdefault(key_field, key_val)
+                non_null_vals = [k for k, v in data.items() if v is not None and k != key_field]
+                if not non_null_vals:
+                    continue
+                src_entry = {"url": actual_url, "title": title, "provider": provider, "quote": quote[:240]}
+                f_sources = {k: src_entry for k, v in data.items() if v is not None}
+                verified.append({
+                    "key": str(key_val),
+                    "norm_key": model_compiler.normalize_join_key(key_val),
+                    "data": data,
+                    "field_sources": f_sources,
+                    "reference": {"url": actual_url, "title": title, "provider": provider},
+                })
+            return verified
+
+        chunk_results: list[list[dict]] = []
+        if len(chunks) > 1:
+            with ThreadPoolExecutor(max_workers=min(5, len(chunks))) as pool:
+                chunk_results = list(pool.map(_extract_one, chunks))
+        elif chunks:
+            chunk_results = [_extract_one(chunks[0])]
+
+        append_id = inp.get("append_to_table")
+        with store_lock:
+            if append_id and append_id in table_store:
+                tid = append_id
+                tbl = table_store[tid]
+            else:
+                tid = f"T{len(table_store) + 1}"
+                tbl = {"id": tid, "name": table_name, "key_field": key_field, "columns": [c["name"] for c in col_specs], "rows": {}, "order": []}
+                table_store[tid] = tbl
+
+            added = 0
+            for group in chunk_results:
+                for row in group:
+                    nk = row["norm_key"]
+                    if not nk:
+                        continue
+                    if nk in tbl["rows"]:
+                        # Merge non-null fields from later chunks for the same entity.
+                        existing = tbl["rows"][nk]
+                        for k, v in row["data"].items():
+                            if existing["data"].get(k) is None and v is not None:
+                                existing["data"][k] = v
+                                existing["field_sources"][k] = row["field_sources"][k]
+                    else:
+                        if len(tbl["order"]) >= max_rows:
+                            continue
+                        tbl["rows"][nk] = row
+                        tbl["order"].append(nk)
+                        added += 1
+
+            all_ordered = [tbl["rows"][k] for k in tbl["order"]]
+            sample_keys = [r["key"] for r in all_ordered[:20]]
+            sample_rows = [r["data"] for r in all_ordered[:3]]
+            total_rows = len(all_ordered)
+
+        return {
+            "table_id": tid,
+            "table_name": tbl["name"],
+            "key_field": tbl["key_field"],
+            "columns": tbl["columns"],
+            "added_now": added,
+            "total_rows": total_rows,
+            "chunks_processed": len(chunks),
+            "sample_keys": sample_keys,
+            "sample_rows": sample_rows,
+        }
+
+    def _emit_prepared_rows(candidates: list[dict], *, attach_photos: bool, photo_entity_field: str, visual_subject: str, max_emit: int) -> tuple[int, int]:
+        """Deduplicate, optionally attach vision-verified photos in parallel, and stream rows live."""
+        needed = min(max_emit, max(0, target_rows - len(state["rows"])))
+        if needed <= 0 or not candidates:
+            return 0, 0
+
+        # Pre-filter duplicates before spending vision calls.
+        fresh = []
+        local_seen = set()
+        for cand in candidates:
+            dedup_payload = {k: v for k, v in cand["data"].items() if k != "join_basis"}
+            sig = hashlib.sha256(json.dumps(dedup_payload, sort_keys=True).encode()).hexdigest()
+            if sig in seen_row_sigs or sig in local_seen:
+                continue
+            local_seen.add(sig)
+            fresh.append((sig, cand))
+
+        committed_now = 0
+        photo_misses = 0
+
+        if not attach_photos:
+            for sig, cand in fresh[:needed]:
+                seen_row_sigs.add(sig)
+                row_num = row_id_offset + len(state["rows"]) + 1
+                row_id = f"row-{row_num:04d}"
+                row = {
+                    "id": row_id,
+                    "data": cand["data"],
+                    "reference": cand["reference"],
+                    "field_sources": cand["field_sources"],
+                    "origin": "claude_orchestrated",
+                    **({"references": cand["references"]} if cand.get("references") else {}),
+                }
+                state["rows"].append(row)
+                committed_now += 1
+                on_row_committed(row)
+            return committed_now, 0
+
+        # Parallel photo verification in waves of 6 so we don't fetch more photos than needed.
+        idx_cursor = 0
+        while committed_now < needed and idx_cursor < len(fresh):
+            wave_size = min(6, (needed - committed_now) + 2, len(fresh) - idx_cursor)
+            wave = fresh[idx_cursor:idx_cursor + wave_size]
+            idx_cursor += wave_size
+
+            def _fetch_one_photo(pair):
+                sig, cand = pair
+                ent = str(cand["data"].get(photo_entity_field) or cand.get("label") or next(iter(cand["data"].values()), ""))
+                emit("image_search", labels=[ent], requested=target_rows)
+                with store_lock:
+                    snap = set(used_photo_hashes)
+                found = model_compiler.find_entity_photo(
+                    ent, visual_subject, brief,
+                    load_api=read_image_api, download_bytes=read_image_bytes,
+                    ask_vision=ask_vision, used_hashes=snap,
+                )
+                return sig, cand, ent, found
+
+            with ThreadPoolExecutor(max_workers=min(6, len(wave))) as pool:
+                wave_results = list(pool.map(_fetch_one_photo, wave))
+
+            for sig, cand, ent, found in wave_results:
+                if committed_now >= needed:
+                    break
+                if not found:
+                    photo_misses += 1
+                    continue
+                meta, payload, ext = found
+                digest = meta.get("sha256")
+                with store_lock:
+                    if digest and digest in used_photo_hashes:
+                        photo_misses += 1
+                        continue
+                    if digest:
+                        used_photo_hashes.add(digest)
+                seen_row_sigs.add(sig)
+                row_num = row_id_offset + len(state["rows"]) + 1
+                row_id = f"row-{row_num:04d}"
+                rel_path = save_photo_fn(row_id, payload, ext)
+                row = {
+                    "id": row_id,
+                    "data": cand["data"],
+                    "reference": cand["reference"],
+                    "field_sources": cand["field_sources"],
+                    "origin": "claude_orchestrated",
+                    "image": rel_path,
+                    "labels": [ent],
+                    **meta,
+                    **({"references": cand["references"]} if cand.get("references") else {}),
+                }
+                state["has_images"] = True
+                state["rows"].append(row)
+                committed_now += 1
+                on_row_committed(row)
+
+        return committed_now, photo_misses
+
+    def handle_join_and_commit_tables(inp: dict) -> dict:
+        lt_id = str(inp.get("left_table") or "")
+        rt_id = str(inp.get("right_table") or "")
+        if lt_id not in table_store or rt_id not in table_store:
+            return {"error": f"Unknown table id. Available: {list(table_store.keys())}"}
+        lt = table_store[lt_id]
+        rt = table_store[rt_id]
+        l_key = model_compiler.slugify(str(inp.get("left_key") or lt["key_field"])) or lt["key_field"]
+        r_key = model_compiler.slugify(str(inp.get("right_key") or rt["key_field"])) or rt["key_field"]
+        join_mode = str(inp.get("join_mode") or "exact_normalized")
+        join_basis_note = str(inp.get("join_basis") or f"Inner join of {lt['name']} and {rt['name']} on {l_key}")
+        attach_photos = bool(inp.get("attach_photos")) or bool(state["plan"] and state["plan"].get("include_images"))
+        photo_entity_field = model_compiler.slugify(str(inp.get("photo_entity_field") or l_key)) or l_key
+        visual_subject = str(inp.get("visual_subject") or "").strip()
+        max_emit = max(1, min(int(inp.get("max_rows") or target_rows), 1000))
+
+        left_rows = [lt["rows"][k] for k in lt["order"]]
+        right_rows = [rt["rows"][k] for k in rt["order"]]
+
+        matched: list[dict] = []
+        unmatched_left: list[str] = []
+        matched_right_keys: set[str] = set()
+
+        if join_mode == "nearest_number":
+            numeric_right = []
+            for rr in right_rows:
+                rv = rr["data"].get(r_key)
+                if isinstance(rv, (int, float)) and not isinstance(rv, bool) and rv != 0:
+                    numeric_right.append((float(rv), rr))
+            for lr in left_rows:
+                lv = lr["data"].get(l_key)
+                if not (isinstance(lv, (int, float)) and not isinstance(lv, bool) and lv != 0):
+                    unmatched_left.append(lr["key"])
+                    continue
+                best = None
+                for rv, rr in numeric_right:
+                    rel_diff = abs(float(lv) - rv) / max(abs(float(lv)), abs(rv))
+                    if rel_diff <= 0.35 and (best is None or rel_diff < best[0]):
+                        best = (rel_diff, rv, rr)
+                if not best:
+                    unmatched_left.append(lr["key"])
+                    continue
+                _, rv, rr = best
+                matched_right_keys.add(rr["norm_key"])
+                merged_data = {**lr["data"]}
+                merged_fs = {**lr["field_sources"]}
+                for rk, rval in rr["data"].items():
+                    if rk not in merged_data or merged_data[rk] is None:
+                        merged_data[rk] = rval
+                        if rk in rr["field_sources"]:
+                            merged_fs[rk] = rr["field_sources"][rk]
+                merged_data["join_basis"] = f"{join_basis_note} ({l_key}: {lv} <-> {rv})"
+                refs = [lr["reference"]]
+                if rr["reference"]["url"] != lr["reference"]["url"]:
+                    refs.append(rr["reference"])
+                matched.append({"label": lr["key"], "data": merged_data, "field_sources": merged_fs, "reference": lr["reference"], "references": refs})
+        else:
+            right_by_key = {}
+            for rr in right_rows:
+                rk_val = model_compiler.normalize_join_key(rr["data"].get(r_key) or rr["key"])
+                if rk_val:
+                    right_by_key[rk_val] = rr
+            for lr in left_rows:
+                lk_val = model_compiler.normalize_join_key(lr["data"].get(l_key) or lr["key"])
+                rr = right_by_key.get(lk_val)
+                if not rr:
+                    unmatched_left.append(lr["key"])
+                    continue
+                matched_right_keys.add(rr["norm_key"])
+                merged_data = {**lr["data"]}
+                merged_fs = {**lr["field_sources"]}
+                for rk, rval in rr["data"].items():
+                    if rk == r_key and l_key in merged_data:
+                        continue
+                    if rk not in merged_data or merged_data[rk] is None:
+                        merged_data[rk] = rval
+                        if rk in rr["field_sources"]:
+                            merged_fs[rk] = rr["field_sources"][rk]
+                merged_data["join_basis"] = join_basis_note
+                refs = [lr["reference"]]
+                if rr["reference"]["url"] != lr["reference"]["url"]:
+                    refs.append(rr["reference"])
+                matched.append({"label": lr["key"], "data": merged_data, "field_sources": merged_fs, "reference": lr["reference"], "references": refs})
+
+        committed_now, photo_misses = _emit_prepared_rows(
+            matched,
+            attach_photos=attach_photos,
+            photo_entity_field=photo_entity_field,
+            visual_subject=visual_subject,
+            max_emit=max_emit,
+        )
+        unmatched_right = [rr["key"] for rr in right_rows if rr["norm_key"] not in matched_right_keys]
+        return {
+            "matched_rows": len(matched),
+            "committed_now": committed_now,
+            "photo_misses": photo_misses,
+            "total_saved": len(state["rows"]),
+            "remaining": max(0, target_rows - len(state["rows"])),
+            "unmatched_left_sample": unmatched_left[:10],
+            "unmatched_right_sample": unmatched_right[:10],
+        }
+
+    def handle_commit_table(inp: dict) -> dict:
+        tid = str(inp.get("table_id") or "")
+        if tid not in table_store:
+            return {"error": f"Unknown table_id '{tid}'. Available: {list(table_store.keys())}"}
+        tbl = table_store[tid]
+        attach_photos = bool(inp.get("attach_photos")) or bool(state["plan"] and state["plan"].get("include_images"))
+        photo_entity_field = model_compiler.slugify(str(inp.get("photo_entity_field") or tbl["key_field"])) or tbl["key_field"]
+        visual_subject = str(inp.get("visual_subject") or "").strip()
+        max_emit = max(1, min(int(inp.get("max_rows") or target_rows), 1000))
+        candidates = [
+            {
+                "label": r["key"],
+                "data": r["data"],
+                "field_sources": r["field_sources"],
+                "reference": r["reference"],
+            }
+            for r in (tbl["rows"][k] for k in tbl["order"])
+        ]
+        committed_now, photo_misses = _emit_prepared_rows(
+            candidates,
+            attach_photos=attach_photos,
+            photo_entity_field=photo_entity_field,
+            visual_subject=visual_subject,
+            max_emit=max_emit,
+        )
+        return {
+            "table_id": tid,
+            "table_rows": len(candidates),
+            "committed_now": committed_now,
+            "photo_misses": photo_misses,
+            "total_saved": len(state["rows"]),
+            "remaining": max(0, target_rows - len(state["rows"])),
+        }
+
     for turn in range(max_turns):
         state["turns"] = turn + 1
         emit("orchestrator_step", turn=state["turns"], max_turns=max_turns, rows=len(state["rows"]), target=target_rows)
@@ -734,18 +1301,21 @@ def run_orchestrator(
             break
         emit("orchestrator_tools", turn=state["turns"], tools=[b["name"] for b in tool_uses])
 
-        # Run parallelizable read tools (`keenable_search`, `find_verified_photo`) concurrently if multiple requested!
+        # Run parallelizable read tools (`keenable_search`, `find_verified_photo`, `extract_bulk_from_url`) concurrently!
         tool_results = []
         finished = False
         read_parallel = [
             b for b in tool_uses
-            if b["name"] in {"keenable_search", "find_verified_photo"}
+            if b["name"] in {"keenable_search", "find_verified_photo", "extract_bulk_from_url"}
         ]
         parallel_outputs = {}
         if len(read_parallel) > 1:
             def _exec_read(block):
-                if block["name"] == "keenable_search":
+                nm = block["name"]
+                if nm == "keenable_search":
                     return block["id"], handle_keenable_search(block.get("input") or {})
+                if nm == "extract_bulk_from_url":
+                    return block["id"], handle_extract_bulk_from_url(block.get("input") or {})
                 return block["id"], handle_find_photo(block.get("input") or {})
             with ThreadPoolExecutor(max_workers=min(4, len(read_parallel))) as pool:
                 for bid, out in pool.map(_exec_read, read_parallel):
@@ -763,6 +1333,12 @@ def run_orchestrator(
                 result = handle_keenable_search(inp)
             elif name == "keenable_fetch":
                 result = handle_keenable_fetch(inp)
+            elif name == "extract_bulk_from_url":
+                result = handle_extract_bulk_from_url(inp)
+            elif name == "join_and_commit_tables":
+                result = handle_join_and_commit_tables(inp)
+            elif name == "commit_table":
+                result = handle_commit_table(inp)
             elif name == "find_verified_photo":
                 result = handle_find_photo(inp)
             elif name == "create_keenable_monitor":
@@ -789,7 +1365,7 @@ def run_orchestrator(
                 "type": "text",
                 "text": (
                     f"You have 1 turn remaining and {len(state['rows'])}/{target_rows} rows committed. "
-                    "Call commit_rows with all verified rows you have gathered so far, then call finish_dataset."
+                    "Commit any remaining verified working tables or rows now and call finish_dataset."
                 ),
             })
 

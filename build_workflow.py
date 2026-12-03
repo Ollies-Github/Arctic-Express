@@ -9,6 +9,9 @@ TOOL_PHASES = {
     "keenable_search": ("discover", "Search with Keenable"),
     "keenable_fetch": ("read", "Fetch source pages"),
     "find_verified_photo": ("discover", "Look up candidate photos"),
+    "extract_bulk_from_url": ("compile", "Extract rows in bulk"),
+    "join_and_commit_tables": ("compile", "Join source tables"),
+    "commit_table": ("verify", "Validate and save the extracted table"),
     "commit_rows": ("verify", "Validate proposed rows"),
     "finish_dataset": ("compile", "Finish candidate collection"),
 }

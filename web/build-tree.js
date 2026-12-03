@@ -281,9 +281,12 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
   }
 
   function setPlan(value) {
-    const words = typeof value === 'string' && value.trim() ? value.trim().split(/\s+/) : [];
+    const full = typeof value === 'string' ? value.trim() : '';
     const limit = 34;
+    const compact = full.split(/\s+/).length > limit ? full.replace(/\s*\([^()]*\)/g, '') : full;
+    const words = compact.trim() ? compact.trim().split(/\s+/) : [];
     plan.textContent = words.slice(0, limit).join(' ') + (words.length > limit ? '…' : '');
+    plan.title = full;
     plan.parentElement.hidden = !plan.textContent;
   }
 

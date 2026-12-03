@@ -110,7 +110,8 @@ content when more evidence is needed.
 GDAL comparisons use tagged publisher releases. Other dated comparisons use
 sources published in the requested years. The manifest records the date basis.
 
-The default model is Haiku 5.5 with adaptive thinking disabled. Each web build
+The default orchestrator uses Sonnet 5.5, with Haiku 5.5 for extraction and review.
+Each web build
 has separate estimated caps of $10 for Keenable and $1 for Claude. Use
 `--keenable-budget` and `--claude-budget` to lower those limits in CLI builds. The worker
 checks the provider’s remaining estimated budget before each call. Estimates
