@@ -1,0 +1,194 @@
+{
+  "retina": {
+    "rows": 1600,
+    "sha256": "27e0e1dee0df5ceb7b00274972dc634db33baab98508fa3170411e7e6d1df866",
+    "bytes": 38500,
+    "filename": "retina.csv",
+    "sources": [
+      "https://zenodo.org/records/10519652/files/retinamnist.npz?download=1",
+      "https://zenodo.org/records/10519652",
+      "https://zenodo.org/records/10519652/files/retinamnist_128.npz?download=1"
+    ],
+    "sample": {
+      "split": "train",
+      "image_index": 0,
+      "grade": 0,
+      "array": "train_images"
+    },
+    "splits": {
+      "train": 1080,
+      "val": 120,
+      "test": 400
+    }
+  },
+  "winter": {
+    "rows": 30,
+    "sha256": "d901de1b1164a94f5dcb73b5e2efc5d01b53298c68c5d61802b189d074cfda23",
+    "bytes": 5827,
+    "filename": "winter.csv",
+    "sources": [
+      "https://fmi.b2share.csc.fi/records/wx7z0-e3x36",
+      "https://fmi.b2share.csc.fi/api/records/wx7z0-e3x36/files/Rovaniemi_202512.dat/content",
+      "https://www.digitraffic.fi/en/railway-traffic/"
+    ],
+    "sample": {
+      "service_date": "2025-12-01",
+      "actual_arrival_utc": "2025-12-02T05:16:22.000Z",
+      "delay_seconds": -218,
+      "temperature_c": -12.7,
+      "weather_hour_end_utc": "2025-12-02T05:00:00+00:00",
+      "readings": 11,
+      "sensor": "69812",
+      "station_distance_km": 1.25
+    }
+  },
+  "air": {
+    "rows": 984,
+    "sha256": "b8d00ef70899ab8497f6a16696241ed49e2018a33959131cfde80a5d238bc2d0",
+    "bytes": 154376,
+    "filename": "air.csv",
+    "sources": [
+      "https://aqs.epa.gov/aqsweb/airdata/daily_aqi_by_county_2022.zip",
+      "https://data.cdc.gov/resource/fu4u-a9bh.json?year=2022&measureid=CASTHMA&datavaluetypeid=CrdPrv&%24limit=5000&%24order=locationid"
+    ],
+    "sample": {
+      "fips": "01003",
+      "county": "Baldwin",
+      "state": "AL",
+      "year": 2022,
+      "median_aqi": 39,
+      "days_with_aqi": 281,
+      "adult_asthma_pct": 9.7,
+      "lower_ci": 8.5,
+      "upper_ci": 11.0
+    },
+    "monitoredCount": 1004,
+    "estimateCount": 3145
+  },
+  "space": {
+    "rows": 68,
+    "sha256": "9e478ab2f1a9722eb68292f28a7ca4131dfbda4eafcb5797ac968ba712111069",
+    "bytes": 7067,
+    "filename": "space.csv",
+    "sources": [
+      "https://ssd-api.jpl.nasa.gov/cad.api?date-min=2022-06-01&date-max=2022-07-01&dist-max=0.05&body=Earth",
+      "https://ssd-api.jpl.nasa.gov/doc/cad.html"
+    ],
+    "sample": {
+      "designation": "2022 KK4",
+      "approach_tdb": "2022-06-01T16:08",
+      "nominal_distance_au": "0.049882467884934",
+      "min_distance_au": "0.0494040620725956",
+      "max_distance_au": "0.0503608537363271",
+      "relative_speed_km_s": "6.96606398592841",
+      "orbit_solution_id": "2"
+    }
+  },
+  "quake": {
+    "rows": 146841,
+    "sha256": "75c1b867a0c685f4f8b875065c206dcafff283d90b79e253168f38b4b70f12ba",
+    "bytes": 5158739,
+    "filename": "quake.zip",
+    "sources": [
+      "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-01-01&endtime=2022-02-01&eventtype=earthquake&orderby=time-asc",
+      "https://earthquake.usgs.gov/data/comcat/"
+    ],
+    "sample": {
+      "event_id": "nc73671836",
+      "origin_utc": "2022-01-01T00:01:06.780Z",
+      "latitude": "35.9826667",
+      "longitude": "-120.5375",
+      "depth_km": "1.41",
+      "magnitude": "0.51",
+      "magnitude_type": "md",
+      "review_status": "reviewed",
+      "updated_utc": "2022-01-06T10:30:19.603Z"
+    },
+    "months": {
+      "2022-01": {
+        "rows": 12703,
+        "sha256": "8676eae8220399919b00d4049ceceaa390ca183a89fe0c23e4fc79afe1c1ca4e",
+        "bytes": 441920,
+        "filename": "quake-2022-01.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-01-01&endtime=2022-02-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-02": {
+        "rows": 11507,
+        "sha256": "4f4545a6f0d857e9896406984439aaf8b58dd3497a63609061a3ae4daef34127",
+        "bytes": 405077,
+        "filename": "quake-2022-02.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-02-01&endtime=2022-03-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-03": {
+        "rows": 12482,
+        "sha256": "af859c3195905b2a5236b6475057b183ae166ffd9456d413f9e1772808b74f8b",
+        "bytes": 441005,
+        "filename": "quake-2022-03.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-03-01&endtime=2022-04-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-04": {
+        "rows": 12094,
+        "sha256": "e220614924c5de4cd315b9beb695b6e1f5579be9978910c48f57e26326f6e051",
+        "bytes": 425572,
+        "filename": "quake-2022-04.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-04-01&endtime=2022-05-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-05": {
+        "rows": 11789,
+        "sha256": "e4952181da50a2e642742079262a1ff785ee449318527efb9e5b9dde19021b83",
+        "bytes": 414771,
+        "filename": "quake-2022-05.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-05-01&endtime=2022-06-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-06": {
+        "rows": 11484,
+        "sha256": "a120ce62b6c457415fb21649badfed640c0b0b323c122c54b644877ffa18af76",
+        "bytes": 405798,
+        "filename": "quake-2022-06.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-06-01&endtime=2022-07-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-07": {
+        "rows": 11965,
+        "sha256": "71bc3c071b8665d77ddce211ee38e281130020ddc32d22b0da7178215e46f949",
+        "bytes": 421627,
+        "filename": "quake-2022-07.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-07-01&endtime=2022-08-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-08": {
+        "rows": 12623,
+        "sha256": "a56bc2710fffee508054c173b7cb2834dbeeff0d61951efe1fb2f9749300e822",
+        "bytes": 442687,
+        "filename": "quake-2022-08.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-08-01&endtime=2022-09-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-09": {
+        "rows": 12676,
+        "sha256": "7d98a7adf0d9f06262d2b66c7336a31fb8ca17cf9f414fbbdfb0ec2618f97ea5",
+        "bytes": 441598,
+        "filename": "quake-2022-09.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-09-01&endtime=2022-10-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-10": {
+        "rows": 12661,
+        "sha256": "312ecacebaa12e34c4653c6b90e9377da7513f53383b4aec56d84bb77b6c933e",
+        "bytes": 447375,
+        "filename": "quake-2022-10.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-10-01&endtime=2022-11-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-11": {
+        "rows": 12300,
+        "sha256": "523f60339cab9cba03bf663cda030c047eae10ebeb2ab7fda2ebc42424ab325e",
+        "bytes": 435580,
+        "filename": "quake-2022-11.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-11-01&endtime=2022-12-01&eventtype=earthquake&orderby=time-asc"
+      },
+      "2022-12": {
+        "rows": 12557,
+        "sha256": "df96cc79491487d0a2b54699f4b838c77b8ddb6837385637841c163c08e9cdfa",
+        "bytes": 443843,
+        "filename": "quake-2022-12.zip",
+        "source": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&starttime=2022-12-01&endtime=2023-01-01&eventtype=earthquake&orderby=time-asc"
+      }
+    }
+  }
+}

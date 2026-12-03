@@ -33,7 +33,15 @@ export default function Home(){
   const [editing,setEditing]=useState(false);
   const lock=useRef(false),input=useRef<HTMLTextAreaElement>(null);
   const file=useRef<HTMLInputElement>(null),log=useRef<HTMLDivElement>(null);
-  useEffect(()=>{try{const v=JSON.parse(sessionStorage.getItem("atlas-test-v1")||"null");if(v && Object.hasOwn(titles,v.topic)){T(v.topic);F(choices[v.topic as Topic].includes(v.filter)?v.filter:"all");C(Array.isArray(v.chat)?v.chat:[]);I(Number.isInteger(v.view)&&v.view>=0&&v.view<121?v.view:19);K(v.cost||defaults);if(v.vols)V(v.vols);O(v.origin||"Saved publisher snapshot");setPlan(v.plan||null);setBatch(v.batch||null);setResearch(Boolean(v.research&&v.batch));setSelected(v.selected||[]);if(v.run)setRun(v.run.status==="running"?{...v.run,status:"interrupted",note:"This page was reloaded before the result arrived."}:v.run)}}catch{}Y(true)},[]);
+  useEffect(()=>{try{const v=JSON.parse(sessionStorage.getItem("atlas-test-v1")||"null");if(v && Object.hasOwn(titles,v.topic)){T(v.topic);F(choices[v.topic as Topic].includes(v.filter)?v.filter:"all");C(Array.isArray(v.chat)?v.chat:[]);I(Number.isInteger(v.view)&&v.view>=0&&v.view<121?v.view:19);K(v.cost||defaults);if(v.vols)V(v.vols);O(v.origin||"Saved publisher snapshot");setPlan(v.plan||null);setBatch(v.batch||null);setResearch(Boolean(v.research&&v.batch));setSelected(v.selected||[]);if(v.run)setRun(v.run.status==="running"?{...v.run,status:"interrupted",note:"This page was reloaded before the result arrived."}:v.run)}}catch{}
+    const url = new URL(window.location.href);
+    const brief = url.searchParams.get("brief")?.trim().slice(0,620);
+    if (brief) {
+      setPlan({...proposal(brief),kind:"catalogues"});setEditing(false);setRun(null);setResearch(false);Q("");
+      C(previous=>[...previous,{role:"You",text:brief}].slice(-30));
+      url.searchParams.delete("brief");history.replaceState(null,"",url);
+    }
+    Y(true)},[]);
   useEffect(()=>{if(ready){try{sessionStorage.setItem("atlas-test-v1",JSON.stringify({topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected}));}catch{/* The session can continue when browser storage is full. */}}if(log.current)log.current.scrollTop=log.current.scrollHeight},[ready,topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected]);
   const rows=topic==="fmri"?vols.filter(r=>filter==="all"||(filter==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===filter))):topic==="county"?atlas.county.filter(r=>filter==="all"||r.days_with_aqi===365):atlas.rail.filter(r=>filter==="all"||r.delay_seconds>900);
   function message(role:string,text:string){C(v=>[...v,{role,text}].slice(-30))}
@@ -152,7 +160,7 @@ export default function Home(){
           <div className="deskWork">
             <div className="deskIntro"><p className="eyebrow"><span className="sectionMark" aria-hidden="true"/>Dataset workspace</p>
               <h1>What dataset<br/> do you need?</h1>
-              <p>Describe the records and labels. Review the sources, then export the rows you choose.</p>
+              <p>Describe the records and labels. Review the sources, then export the rows you choose. <a className="workspaceShopLink" href="/shop">Browse the dataset shop →</a></p>
             </div>
             {chat.length>0&&<div className="log" ref={log} aria-live="polite">{chat.map((m,i)=><div key={i}><strong>{m.role==="You"?"You":"Dataset Lab"}</strong><span>{m.text}</span></div>)}</div>}
             {plan&&<PlanReview plan={plan} onChange={kind=>setPlan({...plan,kind})} approve={approve} reject={reject} revise={revise}/>}

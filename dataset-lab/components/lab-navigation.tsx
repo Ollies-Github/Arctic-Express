@@ -1,7 +1,8 @@
 const sections = [
   { id: "workspace", label: "Workspace", href: "/" },
-  { id: "monitor", label: "Source monitor", href: "/monitor" },
-  { id: "release", label: "Dataset release", href: "/releases/haxby-faces" },
+  { id: "shop", label: "Dataset shop", href: "/shop" },
+  { id: "monitor", label: "Monitor", href: "/monitor" },
+  { id: "release", label: "MRI release", href: "/releases/haxby-faces" },
 ] as const;
 
 export function LabNavigation({ active }: { active: (typeof sections)[number]["id"] }) {

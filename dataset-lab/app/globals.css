@@ -187,3 +187,6 @@ th,td{padding:7px;font-size:.82rem}.result .scroll{max-height:270px}.labNav nav 
 @media(max-width:380px){.labNav nav{gap:6px;justify-content:space-between}.labNav nav a{font-size:.81rem}}
 
 .volumeMeta{align-items:flex-end;flex-wrap:wrap;row-gap:5px}.scanCredit{margin-left:auto;color:#bed3c2;font:500 .72rem/1.5 var(--mono)}
+
+.workspaceShopLink{display:inline-block;font-size:.88em;font-weight:620}
+@media(min-width:381px) and (max-width:700px){.labNav nav{gap:clamp(10px,4vw,24px)}}
