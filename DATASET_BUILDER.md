@@ -67,3 +67,8 @@ or “make it 10 rows” in the same conversation. Each row represents a volume
 window and the events that overlap it. The scan acquisition date is unknown.
 The budget panel shows estimated provider spend and Claude response/token
 counts. Responses with unusable output still consume tokens and count.
+You can phrase a snapshot join in either source order, for example “Can you
+combine Haxby fMRI volumes and stimulus events?” After a build, ask “What
+did it cost?” or “How many tokens did it use?” The chat reads that export's
+saved receipt locally. Reloading the tab restores the same conversation's
+preview even when a different tab has produced a newer export.

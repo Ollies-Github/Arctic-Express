@@ -15,9 +15,25 @@ RECIPES = {
 }
 
 
+# Match whole phrases so a requested date, extra source or exclusion is never
+# swallowed by the local shortcut.
+SOURCE_PAIRS = {
+    "fmri": (r"(?:haxby )?(?:fmri|bold) (?:volumes|scans)", r"(?:visual )?stimulus (?:events|timings|labels)"),
+    "county": (r"alabama (?:air quality|aqi)", r"(?:adult )?asthma prevalence"),
+    "rail": (r"rovaniemi (?:train |rail )?arrivals", r"station (?:metadata|codes|details)"),
+}
+
+
 def recipe_for(brief):
-    text = brief.casefold().strip().rstrip(".?!")
-    return next((key for key, (prompt, _) in RECIPES.items() if text == prompt.casefold()), None)
+    text = " ".join(brief.casefold().split()).strip(" .?!")
+    text = re.sub(r"^(?:(?:can|could|would) you |please )", "", text)
+    text = re.sub(r"^(?:please )?(?:join|combine|merge|match|link) ", "", text)
+    for recipe, (left, right) in SOURCE_PAIRS.items():
+        year = r"(?: (?:in|for) 2022)?" if recipe == "county" else ""
+        for first, second in ((left, right), (right, left)):
+            if re.fullmatch(rf"{first} (?:with|to|and) {second}{year}", text):
+                return recipe
+    return None
 
 
 def materialize(key, stimulus=None):

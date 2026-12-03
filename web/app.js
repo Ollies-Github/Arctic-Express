@@ -143,15 +143,40 @@ function showUsage(receipt) {
   panel.hidden = false;
 }
 
+async function answerUsageQuestion(message) {
+  const question = message.toLowerCase().trim().replace(/[?.!]+$/, '');
+  if (!/^(?:what did (?:it|this|that|the build) cost|how much did (?:it|this|that|the build) cost|(?:show|show me) (?:the |my )?(?:costs?|api usage|usage receipt)|how many tokens (?:did (?:it|this|we) use|were used))$/.test(question)) return false;
+  if (!previousBuild) {
+    addMessage('response', 'Build a dataset first. Each export keeps its own API usage receipt.');
+    return true;
+  }
+  try {
+    const response = await fetch(`/download/${encodeURIComponent(previousBuild)}/manifest.json`);
+    if (!response.ok) throw new Error();
+    const manifest = await response.json();
+    if (!manifest.claude_usage || !manifest.estimated_api_costs_usd || manifest.claude_calls == null) {
+      addMessage('response', 'This older export has an incomplete API receipt. Open its manifest to see which fields were recorded.');
+      return true;
+    }
+    showUsage(manifest);
+    showDownloads(manifest.id);
+    addMessage('response', `For the ${manifest.rows}-row export: ${document.querySelector('#usage').textContent}. Reading this receipt used no provider calls.`);
+  } catch {
+    addMessage('response', 'I could not read the saved receipt. Retry when the dataset server is available.');
+  }
+  return true;
+}
+
 function showDownloads(id) {
   document.querySelector('#dataset-link').href = `/download/${id}/dataset.jsonl`;
   document.querySelector('#manifest-link').href = `/download/${id}/manifest.json`;
   downloads.hidden = false;
 }
 
-fetch('/latest-build').then((response) => response.ok ? response.json() : null).then((latest) => {
-  if (latest && status.textContent === 'Ready') {
-    counts.textContent = `Latest export has ${latest.rows.toLocaleString()} rows.`;
+const initialBuild = previousBuild;
+fetch(initialBuild ? `/builds/${encodeURIComponent(initialBuild)}` : '/latest-build').then((response) => response.ok ? response.json() : null).then((latest) => {
+  if (latest && initialBuild === previousBuild && status.textContent === 'Ready') {
+    counts.textContent = `${initialBuild ? 'Your export' : 'Latest export'} has ${latest.rows.toLocaleString()} rows.`;
     for (const row of latest.preview || []) renderRow(row);
     showDownloads(latest.id);
     showUsage(latest);
@@ -322,6 +347,11 @@ form.addEventListener('submit', async (event) => {
   sessionStorage.removeItem('dataset-brief');
   submit.disabled = true;
   newConversation.disabled = true;
+  if (await answerUsageQuestion(message)) {
+    submit.disabled = false;
+    newConversation.disabled = false;
+    return;
+  }
   status.textContent = 'Running';
   status.className = 'status running';
   sourceList.replaceChildren();

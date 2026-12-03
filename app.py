@@ -40,8 +40,15 @@ class Workspace(BaseHTTPRequestHandler):
             filename, media_type = ASSETS[path]
             self.send_file(ROOT / "web" / filename, media_type)
             return
-        if path == "/latest-build":
-            latest = max(OUTPUTS.glob("20*/manifest.json"), key=lambda file: file.stat().st_mtime, default=None)
+        build_match = re.fullmatch(r"/builds/(\d{8}-[a-f0-9]{12})", path)
+        if path == "/latest-build" or build_match:
+            if build_match:
+                latest = OUTPUTS / build_match[1] / "manifest.json"
+                if not latest.is_file():
+                    self.send_error(404)
+                    return
+            else:
+                latest = max(OUTPUTS.glob("20*/manifest.json"), key=lambda file: file.stat().st_mtime, default=None)
             summary = None
             if latest:
                 data = json.loads(latest.read_text(encoding="utf-8"))

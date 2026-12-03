@@ -32,6 +32,18 @@ class DatasetChatTests(unittest.TestCase):
                 events = json.loads(line)["data"]["events"]
                 self.assertIn("face", [event["stimulus"] for event in events])
 
+    def test_paraphrases_preserve_additional_constraints(self):
+        for brief, expected in (
+            ("Can you combine Haxby fMRI volumes and stimulus events?", "fmri"),
+            ("Please match station codes to Rovaniemi train arrivals", "rail"),
+            ("Merge Alabama AQI and adult asthma prevalence for 2022", "county"),
+            ("Join Haxby fMRI volumes with stimulus events acquired in June 2022", None),
+            ("Join Haxby fMRI volumes with stimulus events and diabetic retinopathy", None),
+            ("Exclude Alabama air quality and asthma prevalence", None),
+        ):
+            with self.subTest(brief=brief):
+                self.assertEqual(atlas_recipes.recipe_for(brief), expected)
+
     def test_truncated_response_records_usage(self):
         spend = builder.ClaudeSpend("Claude", Decimal(1))
         usage = {"input_tokens": 421, "output_tokens": 35}
