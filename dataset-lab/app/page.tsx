@@ -7,6 +7,7 @@ import {nearestSlice} from "../lib/image-match";
 type Topic=keyof typeof atlas;
 type Msg={role:string;text:string};
 import {lookup, methods, proposal, type Plan, type Run} from "../lib/review";
+import {CustomDataset} from "../components/custom-dataset";
 import {Activity, CandidateReview, PlanReview, type Collection} from "../components/research-review";
 const checkout="https://www.creem.io/test/payment/prod_6p3nu2pH28O2E5Gb1Nipmr";
 function saveJson(name:string,value:unknown){
@@ -25,6 +26,7 @@ export default function Home(){
   const [busy,B]=useState(false),[imgNote,N]=useState(""),[ready,Y]=useState(false),[origin,O]=useState("Saved publisher snapshot");
   const [plan,setPlan]=useState<Plan|null>(null),[run,setRun]=useState<Run|null>(null);
   const [batch,setBatch]=useState<Collection|null>(null),[selected,setSelected]=useState<string[]>([]),[research,setResearch]=useState(false);
+  const [custom,setCustom]=useState(false);
   const [editing,setEditing]=useState(false);
   const lock=useRef(false),input=useRef<HTMLTextAreaElement>(null);
   const file=useRef<HTMLInputElement>(null),log=useRef<HTMLDivElement>(null);
@@ -32,7 +34,7 @@ export default function Home(){
   useEffect(()=>{if(ready)sessionStorage.setItem("atlas-test-v1",JSON.stringify({topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected}));if(log.current)log.current.scrollTop=log.current.scrollHeight},[ready,topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected]);
   const rows=topic==="fmri"?vols.filter(r=>filter==="all"||(filter==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===filter))):topic==="county"?atlas.county.filter(r=>filter==="all"||r.days_with_aqi===365):atlas.rail.filter(r=>filter==="all"||r.delay_seconds>900);
   function message(role:string,text:string){C(v=>[...v,{role,text}].slice(-30))}
-  function select(t:Topic,f="all"){T(t);F(f);setResearch(false);N("");if(t==="fmri"&&f!=="all"){const i=vols.findIndex(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f));if(i>=0)I(i)}}
+  function select(t:Topic,f="all"){setCustom(false);T(t);F(f);setResearch(false);N("");if(t==="fmri"&&f!=="all"){const i=vols.findIndex(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f));if(i>=0)I(i)}}
   function reject(){
     if(!plan)return;
     const note="Request dismissed before any provider call.";
@@ -89,6 +91,7 @@ export default function Home(){
   async function ask(raw:string){
     const text=raw.trim();if(!text||busy)return;Q("");message("You",text);
     const s=text.toLowerCase().replace(/[?.!]+$/,"");
+    if(/indonesi(a|an)|bahasa/.test(s)&&/claim|klaim|insurance|asuransi/.test(s)){setPlan(null);setCustom(true);setEditing(false);return}
     if(plan){
       if(!editing && /^(yes|approve|approve and run|run it)$/.test(s)){await approve();return}
       if(!editing && /^(no|reject|cancel|not now)$/.test(s)){reject();return}
@@ -114,14 +117,15 @@ export default function Home(){
   const subject=exploring?exploring.terms:research&&batch?batch.title:titles[topic];
   const showScan=!exploring&&!research&&topic==="fmri";
   return <main><header><b><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</b><span>Research workspace</span></header>
-   <div className="hero"><div><p>{exploring?"Dataset request":research&&batch?methods[batch.kind].label:details[topic]}</p><h1>{subject}</h1></div>
-   <nav aria-label="Collections">{(Object.keys(titles) as Topic[]).map(t=><button key={t} aria-pressed={!exploring&&!research&&t===topic} onClick={()=>select(t)} disabled={busy}>{t==="fmri"?"fMRI":t==="rail"?"Rail":"Air quality"}</button>)}{batch&&<button disabled={busy} aria-pressed={research} onClick={()=>setResearch(true)}>Latest search</button>}</nav></div>
-   <div className="grid"><section className="chat"><div className="sectionTop"><h2>Dataset chat</h2><span className="indicator">Workspace</span></div>
+   <div className="hero"><div><p>{custom?"Customer dataset":exploring?"Dataset request":research&&batch?methods[batch.kind].label:details[topic]}</p><h1>{custom?"Made to order":subject}</h1></div>
+   <nav aria-label="Collections">{(Object.keys(titles) as Topic[]).map(t=><button key={t} aria-pressed={!custom&&!exploring&&!research&&t===topic} onClick={()=>select(t)} disabled={busy}>{t==="fmri"?"fMRI":t==="rail"?"Rail":"Air quality"}</button>)}{batch&&<button disabled={busy} aria-pressed={research} onClick={()=>{setCustom(false);setResearch(true)}}>Latest search</button>}</nav></div>
+   <div hidden={!custom}><CustomDataset close={()=>setCustom(false)}/></div>
+   <div hidden={custom}><div className="grid"><section className="chat"><div className="sectionTop"><h2>Dataset chat</h2><span className="indicator">Workspace</span></div>
    <div ref={log} className="log" aria-live="polite">{chat.map((m,i)=><div key={i}><strong>{m.role}</strong>{m.text}</div>)}</div>
    {plan&&<PlanReview plan={plan} onChange={kind=>setPlan({...plan,kind})} approve={approve} reject={reject} revise={revise}/>}
    {run&&!plan&&<Activity run={run} retry={()=>setPlan(run.plan)}/>}
    <form onSubmit={e=>{e.preventDefault();ask(query)}}><label htmlFor="question">{plan?"Change this request":"Describe your dataset"}</label><textarea ref={input} id="question" maxLength={620} value={query} onChange={e=>Q(e.target.value)} placeholder={plan?"Change the source, subject or keywords…":"Which records do you need?"}/><button className="primary" disabled={busy||!query.trim()}>{busy?"Working…":plan?"Update request":"Review request"}</button></form>
-   {!plan&&<div className="chips">{[actions[topic],"Refresh fMRI join","Make a dataset on brown cats","Find YC companies that produce labelled robotics data","What did it cost?"].map(q=><button key={q} disabled={busy} onClick={()=>ask(q)}>{q}</button>)}</div>}
+   {!plan&&<div className="chips">{[actions[topic],"Refresh fMRI join","Make a dataset on brown cats","Classify Indonesian insurance claims","Find YC companies that produce labelled robotics data","What did it cost?"].map(q=><button key={q} disabled={busy} onClick={()=>ask(q)}>{q}</button>)}</div>}
    <small>Latest operation</small><p className="receipt">{cost}</p></section>
    <section className="viewer">{showScan?<><div className="sectionTop"><h2>Slice inspector</h2><code>AXIAL</code></div><div className="scan"><div role="img" aria-label={"Axial fMRI slice "+vols[view].id} style={{backgroundPosition:(view%11)*10+"% "+Math.floor(view/11)*10+"%"}}/></div>
    <div className="caption"><b>{vols[view].id}</b><span>{vols[view].anchor} s · {vols[view].value}</span></div>
@@ -131,5 +135,5 @@ export default function Home(){
    <div className="scope">{exploring?<><small>Provider</small><h3>{methods[exploring.kind].tool}</h3><p>{methods[exploring.kind].detail}</p><small>Request</small><p>{lookup(exploring)}</p></>:research&&batch?<><small>Selected / candidates</small><h3>{selected.length} / {batch.assets.length}</h3><p>{batch.title}</p><small>Retrieved</small><p>{new Date(batch.at).toLocaleString()}</p></>:<><small>Matching records</small><h3>{rows.length}</h3><p>{details[topic]}</p></>}</div></>}</section></div>
    {exploring?null:research&&batch?<CandidateReview batch={batch} selected={selected} choose={url=>setSelected(prev=>prev.includes(url)?prev.filter(u=>u!==url):[...prev,url])} download={()=>saveJson("selected-records.json",{...batch,assets:batch.assets.filter(a=>selected.includes(a.url)),review:"User-selected source metadata"})}/>:<section className="result"><div className="resultHead"><div><small>{topic==="fmri"?origin:"Saved publisher snapshot"}</small><h2>{rows.length} matching records</h2></div><label>Filter <select value={filter} onChange={e=>select(topic,e.target.value)}>{choices[topic].map(f=><option key={f}>{f}</option>)}</select></label><button onClick={download}>Export JSON</button></div>
    <div className="scroll"><table><thead><tr>{(topic==="fmri"?["Volume","Window start (s)","Stimulus"]:topic==="county"?["County FIPS","County","Adult asthma (%)","Median AQI"]:["Service date","Station","Arrival delay (s)"]).map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{row.id}</td><td>{row.anchor}</td><td>{"delay_seconds" in row?row.delay_seconds:row.value}</td>{"median_aqi" in row&&<td>{row.median_aqi}</td>}</tr>)}</tbody></table></div><details><summary>Publisher sources</summary><ul>{sources[topic].map(u=><li key={u}><a href={u} target="_blank" rel="noreferrer">{u}</a></li>)}</ul></details></section>}
-   <footer><div><small>Creem · Test checkout</small><b>Haxby fMRI · Face stimulus dataset</b><p>10 volume records with stimulus timing and source links. JSONL download.</p></div><a href={checkout} target="_blank" rel="noreferrer">Open $5 test checkout ↗</a></footer></main>
+   </div>{!custom&&<footer><div><small>Creem · Test checkout</small><b>Haxby fMRI · Face stimulus dataset</b><p>10 volume records with stimulus timing and source links. JSONL download.</p></div><a href={checkout} target="_blank" rel="noreferrer">Open $5 test checkout ↗</a></footer>}</main>
 }
