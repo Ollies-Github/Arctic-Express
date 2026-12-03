@@ -53,7 +53,7 @@ class Workspace(BaseHTTPRequestHandler):
             if latest:
                 data = json.loads(latest.read_text(encoding="utf-8"))
                 with latest.with_name("dataset.jsonl").open(encoding="utf-8") as file:
-                    receipt = {key: data[key] for key in ("claude_calls", "claude_usage", "estimated_api_costs_usd") if key in data}
+                    receipt = {key: data[key] for key in ("keenable_usage", "claude_calls", "claude_usage", "estimated_api_costs_usd") if key in data}
                     summary = {**receipt, "id": data["id"], "rows": data["rows"],
                                "preview": [json.loads(line) for _, line in zip(range(5), file)]}
             payload = json.dumps(summary).encode()

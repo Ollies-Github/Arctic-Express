@@ -127,7 +127,7 @@ function updateCounts() {
 
 function formatSpend(costs) {
   const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 4});
-  return `Keenable ${usd.format(Number(costs.keenable))} · Claude ${usd.format(Number(costs.claude))} estimated spend`;
+  return `Keenable list-price estimate ${usd.format(Number(costs.keenable))} · Claude estimate ${usd.format(Number(costs.claude))}`;
 }
 
 function showUsage(receipt) {
@@ -140,6 +140,13 @@ function showUsage(receipt) {
   }
   const calls = receipt.claude_calls;
   panel.textContent = `${formatSpend(costs)} · ${calls} Claude ${calls === 1 ? 'response' : 'responses'} · ${tokens.input_tokens.toLocaleString()} input tokens · ${tokens.output_tokens.toLocaleString()} output tokens`;
+  const k = receipt.keenable_usage;
+  if (k) {
+    const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
+    const searches = k.search_calls === 1 ? 'search' : 'searches';
+    panel.textContent += ` · ${k.search_calls} ${searches}, ${k.fetch_calls} fetch calls, ${k.pages_requested} pages requested · Free allowance used ${usd.format(Number(k.free_allowance_value_usd))} · Confirmed prepaid spend ${usd.format(Number(k.prepaid_spend_usd))}`;
+    if (k.unconfirmed_units) panel.textContent += ` · Missing billing details for ${k.unconfirmed_units} requested units`;
+  }
   panel.hidden = false;
 }
 

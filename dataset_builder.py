@@ -15,6 +15,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable
+from threading import Lock
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -84,6 +85,51 @@ class Spend:
     def charge(self, cost: Decimal):
         self.check(cost)
         self.spent += cost
+
+
+@dataclass
+class KeenableSpend(Spend):
+    search_calls: int = 0
+    fetch_calls: int = 0
+    pages_requested: int = 0
+    allowance_usd: Decimal = Decimal(0)
+    prepaid_usd: Decimal = Decimal(0)
+    missing_receipts: int = 0
+    lock: Lock = field(default_factory=Lock, repr=False)
+
+    def start_request(self, method, pages):
+        with self.lock:
+            if method == "search":
+                self.search_calls += 1
+            else:
+                self.fetch_calls += 1
+                self.pages_requested += pages
+
+    def record_response(self, entries, expected):
+        with self.lock:
+            self.missing_receipts += max(0, expected - len(entries))
+            for entry in entries:
+                usage = entry.get("usage") or {}
+                cost = usage.get("cost") or {}
+                try:
+                    value = Decimal(str(cost.get("amount_decimal")))
+                    if cost.get("currency", "").lower() != "usd" or not value.is_finite() or value < 0:
+                        raise ValueError()
+                except (ArithmeticError, ValueError):
+                    self.missing_receipts += 1
+                    continue
+                if usage.get("paid") is True:
+                    self.prepaid_usd += value
+                elif usage.get("paid") is False:
+                    self.allowance_usd += value
+                else:
+                    self.missing_receipts += 1
+
+    def receipt(self):
+        with self.lock:
+            return {"search_calls": self.search_calls, "fetch_calls": self.fetch_calls,
+                    "pages_requested": self.pages_requested, "free_allowance_value_usd": str(self.allowance_usd),
+                    "prepaid_spend_usd": str(self.prepaid_usd), "unconfirmed_units": self.missing_receipts}
 
 
 @dataclass
@@ -188,11 +234,22 @@ def api(url: str, provider: str, **kwargs):
         raise BuildError(f"{provider} could not complete its request. {error}") from error
 
 
-def keenable(method: str, payload: dict) -> dict:
+def keenable(method: str, payload: dict, spend: KeenableSpend) -> dict:
     key = credential("KEENABLE_API_KEY", "keenable-key")
     suffix = "" if key else "/public"
     headers = {"X-API-Key": key} if key else {"X-Keenable-Title": "Arctic Express Dataset Builder"}
-    return api(f"https://api.keenable.ai/v1/{method}{suffix}", "Keenable", payload=payload, headers=headers)
+    units = len(payload["urls"]) if method == "fetch" else 1
+    spend.start_request(method, units)
+    try:
+        result = api(f"https://api.keenable.ai/v1/{method}{suffix}", "Keenable", payload=payload, headers=headers)
+    except BuildError:
+        if key:
+            spend.record_response([], units)
+        raise
+    if key:
+        entries = result.get("results", []) if method == "fetch" else [result]
+        spend.record_response(entries, units)
+    return result
 
 
 def compact(text: str) -> str:
@@ -272,7 +329,7 @@ def search_sources(query: str, *, posts: bool, cap: int, emit, spend: Spend, yea
     payload = {"query": query, "max_results": cap, "disable_cards": True}
     if year:
         payload.update(published_after=f"{year}-01-01", published_before=f"{year}-12-31")
-    response = keenable("search", payload)
+    response = keenable("search", payload, spend)
 
     sources = {}
     for item in response.get("results", []):
@@ -363,7 +420,7 @@ def gather(sources: list[Source], brief: str, emit, spend: Spend, posts: bool = 
         emit("fetch", count=len(urls))
         if credential("KEENABLE_API_KEY", "keenable-key"):
             spend.charge(FETCH_PRICE * len(urls))
-        results = keenable("fetch", {"urls": urls, "content": {"max_chars": 9000}}).get("results", [])
+        results = keenable("fetch", {"urls": urls, "content": {"max_chars": 9000}}, spend).get("results", [])
         emit("fetch_complete", available=sum(bool(item.get("content")) for item in results), count=len(urls))
     if direct_count:
         emit("direct_evidence", count=direct_count)
@@ -850,10 +907,10 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         combined = parse_budget("API", budget, DEFAULT_KEENABLE_BUDGET + DEFAULT_CLAUDE_BUDGET)
         keenable_budget = combined * Decimal("0.90")
         claude_budget = combined - keenable_budget
-    keenable_spend = Spend("Keenable", parse_budget("Keenable", keenable_budget, DEFAULT_KEENABLE_BUDGET))
+    keenable_spend = KeenableSpend("Keenable", parse_budget("Keenable", keenable_budget, DEFAULT_KEENABLE_BUDGET))
     claude_spend = ClaudeSpend("Claude", parse_budget("Claude", claude_budget, DEFAULT_CLAUDE_BUDGET))
     def receipt():
-        return {"claude_calls": claude_spend.calls, "claude_usage": claude_spend.tokens.copy(),
+        return {"keenable_usage": keenable_spend.receipt(), "claude_calls": claude_spend.calls, "claude_usage": claude_spend.tokens.copy(),
                 "estimated_api_costs_usd": {"keenable": str(keenable_spend.spent), "claude": str(claude_spend.spent)}}
 
     claude_spend.on_update = lambda: emit("usage", **receipt())

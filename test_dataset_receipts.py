@@ -44,6 +44,32 @@ class DatasetChatTests(unittest.TestCase):
             with self.subTest(brief=brief):
                 self.assertEqual(atlas_recipes.recipe_for(brief), expected)
 
+    def test_keenable_batched_pages_and_funding_source(self):
+        spend = builder.KeenableSpend("Keenable", Decimal(1))
+        def page(paid, usd):
+            return {"usage": {"paid": paid, "cost": {"amount_decimal": usd, "currency": "usd"}}}
+        with patch.object(builder, "credential", return_value="fixture"), patch.object(
+            builder, "api", side_effect=[page(False, "0.004"), {"results": [
+                page(False, "0.004"), page(True, "0.006"), {"error": "unavailable"}]},
+                builder.BuildError("interrupted")]
+        ):
+            builder.keenable("search", {"query": "county AQI"}, spend)
+            builder.keenable("fetch", {"urls": ["a", "b", "c"]}, spend)
+            with self.assertRaises(builder.BuildError):
+                builder.keenable("search", {"query": "EPA"}, spend)
+        self.assertEqual(spend.receipt(), {
+            "search_calls": 2, "fetch_calls": 1, "pages_requested": 3,
+            "free_allowance_value_usd": "0.008", "prepaid_spend_usd": "0.006", "unconfirmed_units": 2,
+        })
+
+    def test_keyless_search_does_not_consume_org_allowance(self):
+        spend = builder.KeenableSpend("Keenable", Decimal(0))
+        with patch.object(builder, "credential", return_value=None), patch.object(builder, "api", return_value={}):
+            builder.keenable("search", {"query": "rail"}, spend)
+        self.assertEqual(spend.search_calls, 1)
+        self.assertEqual(spend.missing_receipts, 0)
+        self.assertEqual(spend.prepaid_usd + spend.allowance_usd, 0)
+
     def test_truncated_response_records_usage(self):
         spend = builder.ClaudeSpend("Claude", Decimal(1))
         usage = {"input_tokens": 421, "output_tokens": 35}

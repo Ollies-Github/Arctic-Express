@@ -72,3 +72,9 @@ combine Haxby fMRI volumes and stimulus events?” After a build, ask “What
 did it cost?” or “How many tokens did it use?” The chat reads that export's
 saved receipt locally. Reloading the tab restores the same conversation's
 preview even when a different tab has produced a newer export.
+
+Keenable receipts count outgoing search and fetch calls and the number of URLs
+requested. The build budget uses a standard-price estimate. For authenticated
+calls the worker reads the provider's per-search or per-page USD receipt to
+separate free allowance value from prepaid spend. Missing receipts stay
+unconfirmed. The individual export contains no account balance or credentials.
