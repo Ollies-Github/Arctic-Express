@@ -63,6 +63,11 @@ class ModelCompilerTests(unittest.TestCase):
         # Ratio check must NOT fire on non-rate fields.
         self.assertFalse(model_compiler.number_grounded(87.0, n3, field_name="elevation_m", passage_groups=raw3))
 
+        p4 = "CDC state hearing loss prevalence survey covering 2014-2016."
+        self.assertTrue(model_compiler.number_grounded(2015, model_compiler.passage_numbers(p4)))
+        self.assertEqual(model_compiler.normalize_join_key("CA"), "california")
+        self.assertEqual(model_compiler.normalize_join_key("United States of America"), "united states")
+
     def test_facet_passage_selection_surfaces_deep_sections(self):
         infobox = ("| Spec | Value |\n| Height | 181 m |\n| Capacity | 22500 MW |\n| Turbines | 32 |\n" * 6)
         filler = "\n\n".join(f"Section {i}: Engineering concrete volume {i * 100} m3 and 500 MW units." * 4 for i in range(1, 6))

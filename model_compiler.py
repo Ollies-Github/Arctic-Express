@@ -204,10 +204,12 @@ def normalize_text(text: str) -> str:
 def quote_in_passage(quote: str, passage: str) -> bool:
     q = normalize_text(quote).casefold()
     p = normalize_text(passage).casefold()
-    if len(q) < 10:
+    if len(q) < 5:
         return False
     if q in p:
         return True
+    if len(q) < 10:
+        return False
     # Strip markdown punctuation (bold/pipes/links) and check contiguous word run.
     q_words = WORD_RE.findall(q)
     p_words = WORD_RE.findall(p)
@@ -266,7 +268,39 @@ AMBIENT_ZERO_RE = re.compile(
     r"salt[- ]free|sugar[- ]free|zero\s+(?:pressure|salt|sugar|caffeine|cost|fee|emissions?))\b",
     re.I,
 )
+YEAR_SPAN_RE = re.compile(r"\b((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)\d{2})\b")
 RATIO_FIELD_RE = re.compile(r"(?:pct|percent|rate|ratio|share|proportion|incidence|prevalence|dropout|dnf|finisher)", re.I)
+
+GEO_ALIASES = {
+    "us": "united states", "u s": "united states", "usa": "united states", "u s a": "united states",
+    "united states of america": "united states", "uk": "united kingdom", "u k": "united kingdom",
+    "great britain": "united kingdom", "britain": "united kingdom",
+    "dc": "district of columbia", "d c": "district of columbia", "washington dc": "district of columbia",
+    "washington d c": "district of columbia",
+    "south korea": "republic of korea", "korea republic of": "republic of korea", "korea south": "republic of korea",
+    "russia": "russian federation", "czechia": "czech republic", "turkiye": "turkey",
+    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas", "ca": "california",
+    "co": "colorado", "ct": "connecticut", "de": "delaware", "fl": "florida", "ga": "georgia",
+    "hi": "hawaii", "id": "idaho", "il": "illinois", "in": "indiana", "ia": "iowa",
+    "ks": "kansas", "ky": "kentucky", "la": "louisiana", "me": "maine", "md": "maryland",
+    "ma": "massachusetts", "mi": "michigan", "mn": "minnesota", "ms": "mississippi", "mo": "missouri",
+    "mt": "montana", "ne": "nebraska", "nv": "nevada", "nh": "new hampshire", "nj": "new jersey",
+    "nm": "new mexico", "ny": "new york", "nc": "north carolina", "nd": "north dakota", "oh": "ohio",
+    "ok": "oklahoma", "or": "oregon", "pa": "pennsylvania", "ri": "rhode island", "sc": "south carolina",
+    "sd": "south dakota", "tn": "tennessee", "tx": "texas", "ut": "utah", "vt": "vermont",
+    "va": "virginia", "wa": "washington", "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming",
+}
+
+
+def normalize_join_key(value) -> str:
+    """Normalize text join keys (states, countries, species, entities) for reliable cross-table joins."""
+    text = normalize_text(str(value or "")).casefold()
+    text = re.sub(r"\([^)]*\)", "", text)
+    words = WORD_RE.findall(text)
+    if not words:
+        return ""
+    joined = " ".join(words)
+    return GEO_ALIASES.get(joined, joined)
 
 
 def _add_rounded(values: list[float], val: float) -> None:
@@ -312,6 +346,12 @@ def passage_numbers(passage: str) -> list[float]:
             values.append(num)
     if AMBIENT_ZERO_RE.search(passage):
         values.append(0.0)
+    # Year spans like "2014-2016" ground intermediate years (e.g., 2015 midpoint).
+    for y1_str, y2_str in YEAR_SPAN_RE.findall(passage):
+        y1, y2 = int(y1_str), int(y2_str)
+        if 1900 <= y1 < y2 <= 2100 and (y2 - y1) <= 10:
+            for yr in range(y1, y2 + 1):
+                values.append(float(yr))
 
     # Scale words: "$1.7 billion", "1.3 million", "40 thousand", "100k"
     for num_raw, suffix in SCALE_NUM_RE.findall(passage):

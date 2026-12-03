@@ -75,7 +75,10 @@ if (priorBudget !== null && Number.isFinite(Number(priorBudget))) {
   claudeBudget.value = ((cents - keenableCents) / 100).toFixed(2);
 }
 keenableBudget.value = sessionStorage.getItem('dataset-keenable-budget') ?? keenableBudget.value;
-claudeBudget.value = sessionStorage.getItem('dataset-claude-budget') ?? claudeBudget.value;
+const savedClaudeBudget = sessionStorage.getItem('dataset-claude-budget');
+if (savedClaudeBudget && savedClaudeBudget !== '0.10') {
+  claudeBudget.value = savedClaudeBudget;
+}
 for (const [input, key] of [
   [rowCount, 'dataset-rows'],
   [keenableBudget, 'dataset-keenable-budget'], [claudeBudget, 'dataset-claude-budget'],

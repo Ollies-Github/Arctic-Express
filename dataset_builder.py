@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parent
 OUTPUTS = ROOT / "outputs"
 CONFIG = Path.home() / ".config" / "arctic-express"
 MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-5-5")
+ORCHESTRATOR_MODEL = os.environ.get("ANTHROPIC_ORCHESTRATOR_MODEL", "claude-sonnet-5-5")
 MAX_ROWS = 100_000
 SMALL_BUILD_ROWS = 16
 BATCH_ROWS = 32
@@ -48,7 +49,7 @@ PUBLIC_FETCH_BATCH = 10
 AUTHENTICATED_FETCH_BATCH = 20
 CATALOG_REVIEW_BATCH = 40
 DEFAULT_KEENABLE_BUDGET = Decimal("0.90")
-DEFAULT_CLAUDE_BUDGET = Decimal("0.10")
+DEFAULT_CLAUDE_BUDGET = Decimal("0.50")
 SEARCH_PRICE = Decimal("0.004")
 FETCH_PRICE = Decimal("0.004")
 MODEL_PRICES = {
@@ -707,30 +708,39 @@ def model_json(system: str, user_text: str | list, schema: dict, max_tokens: int
         raise BuildError("Claude returned no usable dataset rows.") from error
 
 
-def model_tools(system: str, messages: list, tools: list, max_tokens: int, key: str, spend: ClaudeSpend) -> dict:
-    """Call Anthropic Messages API with tool definitions for autonomous orchestration."""
-    input_rate, output_rate = MODEL_PRICES[MODEL]
+def model_tools(system: str, messages: list, tools: list, max_tokens: int, key: str, spend: ClaudeSpend,
+                *, model: str | None = None) -> dict:
+    """Call Anthropic Messages API with tool definitions and adaptive thinking for autonomous orchestration."""
+    model = model or ORCHESTRATOR_MODEL
+    if model not in MODEL_PRICES:
+        model = MODEL
+    input_rate, output_rate = MODEL_PRICES[model]
     approx_bytes = (
         len(system.encode())
         + len(json.dumps(tools).encode())
         + len(json.dumps(messages, ensure_ascii=False).encode())
     )
     est_input_tokens = approx_bytes // 3 + 500
-    spend.check((input_rate * est_input_tokens + output_rate * max_tokens) / 1_000_000)
-    thinking = {"thinking": {"type": "disabled"}} if MODEL == "claude-haiku-5-5" else {}
+    est_output_tokens = min(max_tokens, 2500)
+    spend.check((input_rate * est_input_tokens + output_rate * est_output_tokens) / 1_000_000)
+    payload = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "system": system,
+        "tools": tools,
+        "messages": messages,
+    }
+    if model in {"claude-sonnet-5-5", "claude-opus-5-5"}:
+        payload["thinking"] = {"type": "adaptive"}
+        payload["output_config"] = {"effort": "medium"}
+    elif model == "claude-haiku-5-5":
+        payload["thinking"] = {"type": "disabled"}
     response = api(
         "https://api.anthropic.com/v1/messages",
         "Claude",
         headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-        payload={
-            "model": MODEL,
-            "max_tokens": max_tokens,
-            **thinking,
-            "system": system,
-            "tools": tools,
-            "messages": messages,
-        },
-        timeout=120,
+        payload=payload,
+        timeout=150,
     )
     usage = response.get("usage", {})
     cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
@@ -1583,10 +1593,14 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
         }
 
     def call_claude_tools(system, messages, tools):
-        return model_tools(system, messages, tools, 4096, key, claude_spend)
+        return model_tools(system, messages, tools, 8192, key, claude_spend, model=ORCHESTRATOR_MODEL)
+
+    def extract_chunk_fn(system, payload, schema, max_tokens):
+        result, _ = model_json(system, json.dumps(payload, ensure_ascii=False), schema, max_tokens, key, claude_spend, model=MODEL)
+        return result
 
     def ask_vision(system, content, schema, max_tokens):
-        result, _ = model_json(system, content, schema, max_tokens, key, claude_spend)
+        result, _ = model_json(system, content, schema, max_tokens, key, claude_spend, model=MODEL)
         return result
 
     def read_image_api(url):
@@ -1760,6 +1774,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
                         emit=emit,
                         save_photo_fn=save_photo_fn,
                         on_row_committed=on_row_committed,
+                        extract_chunk_fn=extract_chunk_fn,
                         row_id_offset=reused_count,
                         existing_labels=existing_labels,
                     )
@@ -1809,7 +1824,8 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             "brief": brief,
             "message": message,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "model": MODEL,
+            "model": ORCHESTRATOR_MODEL,
+            "worker_model": MODEL,
             "years": [],
             "requested_rows": count,
             "rows": len(all_rows),
