@@ -233,22 +233,165 @@ def quote_in_passage(quote: str, passage: str) -> bool:
     return False
 
 
-def passage_numbers(passage: str) -> list[float]:
-    values = []
+NUMBER_WORDS = {
+    "zero": 0.0, "one": 1.0, "two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0,
+    "six": 6.0, "seven": 7.0, "eight": 8.0, "nine": 9.0, "ten": 10.0,
+    "eleven": 11.0, "twelve": 12.0, "fifteen": 15.0, "twenty": 20.0,
+    "thirty": 30.0, "forty": 40.0, "fifty": 50.0, "hundred": 100.0,
+}
+SCALE_MULTIPLIERS = {
+    "k": 1e3, "thousand": 1e3,
+    "m": 1e6, "million": 1e6, "mln": 1e6,
+    "b": 1e9, "bn": 1e9, "billion": 1e9,
+    "t": 1e12, "tn": 1e12, "trillion": 1e12,
+}
+SCALE_NUM_RE = re.compile(
+    r"([-+−–]?\d+(?:,\d{3})*(?:\.\d+)?)\s*(thousand|million|mln|billion|bn|trillion|tn|[kmb])\b",
+    re.I,
+)
+WORD_SCALE_RE = re.compile(
+    r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred)\s+"
+    r"(thousand|million|billion|trillion)\b",
+    re.I,
+)
+UNIT_CONV_RE = re.compile(
+    r"([-+−–]?\d+(?:,\d{3})*(?:\.\d+)?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b)\s*"
+    r"(g\s*/\s*cm[³3]|grams?\s+per\s+cubic\s+centimet(?:er|re)|miles?|mi\b|km\b|kilomet(?:er|re)s?|"
+    r"feet|foot|ft\b|met(?:er|re)s?\b|lbs?\b|pounds?|gw\b|gigawatts?|mw\b|megawatts?|"
+    r"hours?|hrs?\b|[°⁰]\s*f\b|deg(?:rees?)?\s*f\b)",
+    re.I,
+)
+AMBIENT_ZERO_RE = re.compile(
+    r"\b(?:ambient\s+pressure|atmospheric\s+pressure|normal\s+pressure|no\s+salt|without\s+(?:the\s+addition\s+of\s+)?salt|"
+    r"salt[- ]free|sugar[- ]free|zero\s+(?:pressure|salt|sugar|caffeine|cost|fee|emissions?))\b",
+    re.I,
+)
+RATIO_FIELD_RE = re.compile(r"(?:pct|percent|rate|ratio|share|proportion|incidence|prevalence|dropout|dnf|finisher)", re.I)
+
+
+def _add_rounded(values: list[float], val: float) -> None:
+    values.append(val)
+    values.append(round(val, 2))
+    values.append(round(val, 1))
+    values.append(float(round(val)))
+
+
+def raw_passage_numbers(passage: str) -> list[float]:
+    """Extract only literal digits and written number words (no converted copies) for exact ratio verification."""
+    values: list[float] = []
+    if not passage:
+        return values
     for raw in NUMBER_RE.findall(passage):
         normalized = raw.replace(",", "").replace("\u2212", "-").replace("\u2013", "-")
         try:
             values.append(float(normalized))
         except ValueError:
             continue
+    lower = passage.casefold()
+    for word, num in NUMBER_WORDS.items():
+        if re.search(rf"\b{word}\b", lower):
+            values.append(num)
     return values
 
 
-def number_grounded(value: float, numbers: list[float]) -> bool:
+def passage_numbers(passage: str) -> list[float]:
+    values: list[float] = []
+    if not passage:
+        return values
+
+    for raw in NUMBER_RE.findall(passage):
+        normalized = raw.replace(",", "").replace("\u2212", "-").replace("\u2013", "-")
+        try:
+            values.append(float(normalized))
+        except ValueError:
+            continue
+
+    lower = passage.casefold()
+    for word, num in NUMBER_WORDS.items():
+        if re.search(rf"\b{word}\b", lower):
+            values.append(num)
+    if AMBIENT_ZERO_RE.search(passage):
+        values.append(0.0)
+
+    # Scale words: "$1.7 billion", "1.3 million", "40 thousand", "100k"
+    for num_raw, suffix in SCALE_NUM_RE.findall(passage):
+        # Avoid interpreting "30 m" (meters) as 30 million! Only allow bare single-letter 'm'/'b' with currency prefix or no space.
+        if suffix.lower() in {"m", "b"} and re.search(rf"{re.escape(num_raw)}\s+{re.escape(suffix)}\b", passage):
+            if not re.search(rf"[$€£¥]\s*{re.escape(num_raw)}\s*{re.escape(suffix)}\b", passage, re.I):
+                continue
+        mult = SCALE_MULTIPLIERS.get(suffix.lower())
+        if not mult:
+            continue
+        try:
+            base = float(num_raw.replace(",", "").replace("\u2212", "-").replace("\u2013", "-"))
+            _add_rounded(values, base * mult)
+        except ValueError:
+            continue
+
+    for word, suffix in WORD_SCALE_RE.findall(lower):
+        mult = SCALE_MULTIPLIERS.get(suffix.lower())
+        if mult and word in NUMBER_WORDS:
+            _add_rounded(values, NUMBER_WORDS[word] * mult)
+
+    # Standard physical unit conversions when the unit explicitly accompanies the number.
+    for num_raw, unit_raw in UNIT_CONV_RE.findall(passage):
+        tok = num_raw.strip().casefold()
+        if tok in NUMBER_WORDS:
+            val = NUMBER_WORDS[tok]
+        else:
+            try:
+                val = float(num_raw.replace(",", "").replace("\u2212", "-").replace("\u2013", "-"))
+            except ValueError:
+                continue
+        u = re.sub(r"\s+", " ", unit_raw.strip().casefold())
+        if "cm" in u or "cubic" in u:
+            _add_rounded(values, val * 1000.0)
+        elif u.startswith("mile") or u == "mi":
+            _add_rounded(values, val * 1.60934)
+        elif u.startswith("km") or u.startswith("kilomet"):
+            _add_rounded(values, val / 1.60934)
+        elif u in {"ft", "feet", "foot"}:
+            _add_rounded(values, val * 0.3048)
+        elif u.startswith("met"):
+            _add_rounded(values, val / 0.3048)
+        elif u.startswith("lb") or u.startswith("pound"):
+            _add_rounded(values, val * 0.453592)
+        elif u.startswith("gw") or u.startswith("gigawatt"):
+            _add_rounded(values, val * 1000.0)
+        elif u.startswith("mw") or u.startswith("megawatt"):
+            _add_rounded(values, val / 1000.0)
+        elif u.startswith("hour") or u.startswith("hr"):
+            _add_rounded(values, val / 24.0)
+        elif "f" in u:
+            _add_rounded(values, (val - 32.0) * 5.0 / 9.0)
+
+    return values
+
+
+def number_grounded(
+    value: float,
+    numbers: list[float],
+    *,
+    field_name: str = "",
+    passage_groups: list[list[float]] | None = None,
+) -> bool:
     target = float(value)
     for num in numbers:
         if abs(num - target) <= 1e-3 or abs(abs(num) - abs(target)) <= 1e-3:
             return True
+    # Verifiable percentage/rate derived directly from two counts (a, b) in the SAME cited passage (e.g. 40/46 -> 87.0%).
+    if field_name and RATIO_FIELD_RE.search(field_name) and 0.0 <= target <= 100.0:
+        groups = passage_groups if passage_groups is not None else [numbers]
+        for grp in groups:
+            pos = sorted({n for n in grp if 0 < n <= 1_000_000})[:30]
+            for i, a in enumerate(pos):
+                for b in pos[i + 1:]:
+                    if b <= a:
+                        continue
+                    pct = (a / b) * 100.0
+                    comp = ((b - a) / b) * 100.0
+                    if abs(pct - target) <= 0.15 or abs(comp - target) <= 0.15:
+                        return True
     return False
 
 
@@ -256,10 +399,11 @@ def select_quantitative_passages(
     text: str,
     terms: set[str],
     *,
+    facets: list[set[str]] | None = None,
     max_blocks: int = 5,
     block_chars: int = 1600,
 ) -> list[str]:
-    """Slice markdown into blocks and prioritize dense tables and quantitative results."""
+    """Slice markdown into blocks and prioritize dense tables, quantitative results, and per-column facet coverage."""
     if not text:
         return []
     paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
@@ -297,10 +441,39 @@ def select_quantitative_passages(
         results_bonus = 4 if re.search(r"\b(results?|table\s+\d|findings?|mean|median|baseline|peak|change|per\s+serving|per\s+can)\b", lower) else 0
         boiler_penalty = 8 if BOILERPLATE_RE.search(lower) else 0
         score = term_hits * 2.5 + unit_hits * 3.0 + num_hits * 0.5 + table_pipes * 0.6 + results_bonus - boiler_penalty
-        scored.append((score, idx, block))
+        scored.append((score, idx, block, words))
 
-    scored.sort(key=lambda item: (item[0], -item[1]), reverse=True)
-    chosen = sorted(scored[:max_blocks], key=lambda item: item[1])
+    selected_indices: set[int] = set()
+    chosen: list[tuple[float, int, str]] = []
+
+    # Reserve at least 1 top-matching passage for each distinct planned column/facet so infoboxes don't crowd out later sections.
+    if facets:
+        facet_cap = max(1, max_blocks - 1)
+        for f_terms in facets:
+            if len(chosen) >= facet_cap:
+                break
+            if not f_terms:
+                continue
+            candidates = [
+                (len(words & f_terms) * 4.0 + score * 0.4, score, idx, block)
+                for score, idx, block, words in scored
+                if idx not in selected_indices and (words & f_terms)
+            ]
+            if candidates:
+                candidates.sort(key=lambda item: (item[0], -item[2]), reverse=True)
+                _, sc, idx, blk = candidates[0]
+                selected_indices.add(idx)
+                chosen.append((sc, idx, blk))
+
+    # Fill any remaining slots by overall score.
+    for score, idx, block, _ in sorted(scored, key=lambda item: (item[0], -item[1]), reverse=True):
+        if len(chosen) >= max_blocks:
+            break
+        if idx not in selected_indices:
+            selected_indices.add(idx)
+            chosen.append((score, idx, block))
+
+    chosen.sort(key=lambda item: item[1])
     return [block for _, _, block in chosen]
 
 

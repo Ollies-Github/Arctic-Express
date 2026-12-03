@@ -345,6 +345,82 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(len(committed), 0)
         self.assertEqual(state["rejected"], 1)
 
+    def test_dedup_ignores_join_basis_wording_differences(self):
+        """Duplicate entity rows differing only in join_basis prose are rejected."""
+        turns = iter([
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "d1",
+                        "name": "set_plan",
+                        "input": {
+                            "task_type": "tabular",
+                            "goal": "Coffee cultivars",
+                            "reasoning": "Test dedup",
+                            "include_images": False,
+                            "needs_bridge_join": False,
+                            "columns": [
+                                {"name": "taxon", "kind": "text", "description": "Species"},
+                                {"name": "rust_rating", "kind": "category", "description": "Rust resistance"},
+                            ],
+                        },
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "d2",
+                        "name": "keenable_fetch",
+                        "input": {"urls": ["https://pmc.ncbi.nlm.nih.gov/articles/PMC999"]},
+                    },
+                ]
+            },
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "d3",
+                        "name": "commit_rows",
+                        "input": {
+                            "rows": [
+                                {
+                                    "label": "Coffea liberica",
+                                    "data": {"taxon": "Coffea liberica", "rust_rating": "resistant", "join_basis": "Version A"},
+                                    "citations": [{"evidence_id": "E1", "quote": "Coffea liberica shows high resistance to coffee leaf rust", "fields": ["taxon", "rust_rating"]}],
+                                },
+                                {
+                                    "label": "Coffea liberica",
+                                    "data": {"taxon": "Coffea liberica", "rust_rating": "resistant", "join_basis": "Slightly reworded version B"},
+                                    "citations": [{"evidence_id": "E1", "quote": "Coffea liberica shows high resistance to coffee leaf rust", "fields": ["taxon", "rust_rating"]}],
+                                },
+                            ]
+                        },
+                    },
+                    {"type": "tool_use", "id": "d4", "name": "finish_dataset", "input": {"summary": "done"}},
+                ]
+            },
+        ])
+        committed = []
+        state = orchestrator.run_orchestrator(
+            brief="Coffee cultivars",
+            target_rows=4,
+            call_claude_tools=lambda sys, msgs, tools: next(turns),
+            keenable_search_fn=lambda *a, **k: [],
+            keenable_fetch_fn=lambda urls, **k: [{
+                "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC999",
+                "title": "Coffea liberica study",
+                "content": ("Coffea liberica shows high resistance to coffee leaf rust in field trials. " * 6),
+            }],
+            read_image_api=lambda u: None,
+            read_image_bytes=lambda u: b"",
+            ask_vision=lambda *a, **k: {"best_index": None, "reason": "unused"},
+            create_monitor_fn=lambda **k: {},
+            emit=lambda *a, **k: None,
+            save_photo_fn=lambda rid, data, ext: f"images/{rid}.{ext}",
+            on_row_committed=committed.append,
+        )
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(state["rejected"], 1)
+
     def test_saved_sessions_crud_api(self):
         """POST/GET/DELETE /sessions persists chat sessions and enriches build row counts."""
         from http.server import ThreadingHTTPServer

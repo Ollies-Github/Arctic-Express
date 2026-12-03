@@ -39,6 +39,46 @@ class ModelCompilerTests(unittest.TestCase):
         self.assertTrue(model_compiler.number_grounded(68.7, nums))
         self.assertFalse(model_compiler.number_grounded(999, nums))
 
+    def test_scale_unit_ambient_and_ratio_grounding(self):
+        p1 = "The dam displaced 1.3 million people and airlines lost $1.7 billion at 30 m depth."
+        n1 = model_compiler.passage_numbers(p1)
+        self.assertTrue(model_compiler.number_grounded(1_300_000, n1))
+        self.assertTrue(model_compiler.number_grounded(1_700_000_000, n1))
+        self.assertTrue(model_compiler.number_grounded(30, n1))
+        # '30 m' (meters) must NOT be misread as 30 million.
+        self.assertFalse(model_compiler.number_grounded(30_000_000, n1))
+
+        p2 = "At one gram per cubic centimeter, the 135 miles desert race hit 118°F at ambient pressure."
+        n2 = model_compiler.passage_numbers(p2)
+        self.assertTrue(model_compiler.number_grounded(1000, n2))
+        self.assertTrue(model_compiler.number_grounded(217.3, n2))
+        self.assertTrue(model_compiler.number_grounded(47.8, n2))
+        self.assertTrue(model_compiler.number_grounded(0, n2))
+
+        p3 = "Of the 46 competitors who set out, six crossed the finish line and 40 dropped out."
+        n3 = model_compiler.passage_numbers(p3)
+        raw3 = [model_compiler.raw_passage_numbers(p3)]
+        self.assertTrue(model_compiler.number_grounded(87.0, n3, field_name="dnf_rate_pct", passage_groups=raw3))
+        self.assertTrue(model_compiler.number_grounded(13.0, n3, field_name="finisher_rate_pct", passage_groups=raw3))
+        # Ratio check must NOT fire on non-rate fields.
+        self.assertFalse(model_compiler.number_grounded(87.0, n3, field_name="elevation_m", passage_groups=raw3))
+
+    def test_facet_passage_selection_surfaces_deep_sections(self):
+        infobox = ("| Spec | Value |\n| Height | 181 m |\n| Capacity | 22500 MW |\n| Turbines | 32 |\n" * 6)
+        filler = "\n\n".join(f"Section {i}: Engineering concrete volume {i * 100} m3 and 500 MW units." * 4 for i in range(1, 6))
+        relocation = "Relocation of residents: reservoir flooding forced 1.3 million people to be displaced and resettled."
+        doc = f"{infobox}\n\n{filler}\n\n{relocation}"
+        blocks = model_compiler.select_quantitative_passages(
+            doc,
+            {"height", "capacity", "mw", "displaced", "relocation"},
+            facets=[{"height", "capacity", "mw"}, {"displaced", "relocation", "resettled"}],
+            max_blocks=3,
+            block_chars=600,
+        )
+        joined = "\n".join(blocks)
+        self.assertIn("22500 MW", joined)
+        self.assertIn("1.3 million people to be displaced", joined)
+
     def test_bridge_join_nearest_number_and_direct_match(self):
         plan = {
             "needs_bridge_join": True,
