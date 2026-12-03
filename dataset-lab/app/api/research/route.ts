@@ -27,14 +27,14 @@ async function execute(action:string, query:string, stage:Stage) {
       const hits = (catalog.results || []).filter((r:{foreign_landing_url?:string})=>r.foreign_landing_url?.startsWith("https://")).map((r:Record<string,string>)=>({
         title:r.title||"Untitled photograph",url:r.foreign_landing_url,thumbnail:r.thumbnail?.startsWith("https://")?r.thumbnail:"",creator:r.creator,license:r.license,license_url:r.license_url,source:r.source,
       }));
-      return {hits,receipt:"1 Openverse catalogue call · no payment credentials used"};
+      return {hits,receipt:"1 Openverse catalogue call · 0 model tokens · no payment credentials used"};
     }
     if (action === "discover" || action === "companies") {
       stage("Searching publisher pages with Keenable");
       const data = await keenable("search",{query:query.trim(),max_results:action==="companies"?12:5,disable_cards:true,...(action==="companies"?{site:"ycombinator.com",exclude_domains:["news.ycombinator.com"]}:{})});
       stage("Preparing source records for review");
       const hits = (data.results || []).filter((hit:{url?:string}) => hit.url?.startsWith("https://") && (action!=="companies" || /^https:\/\/(?:www\.)?ycombinator\.com\/companies\/[a-z0-9-]+\/?$/.test(hit.url))).map((hit:{url:string,title?:string,snippets?:string[]})=>({url:hit.url,title:hit.title || new URL(hit.url).hostname,evidence:hit.snippets?.[0]?.slice(0,320)}));
-      return {hits, receipt:"1 keyless Keenable search · $0 provider charge"};
+      return {hits, receipt:"1 keyless Keenable search · 0 model tokens · US$0 provider charge"};
     }
     if (action !== "refresh") throw Error("Unknown operation.");
     const [, eventsUrl,timingUrl] = sources.fmri;
@@ -62,7 +62,7 @@ async function execute(action:string, query:string, stage:Stage) {
     }
     if (!lines.length) throw new Error("No stimulus records were returned.");
     for(const row of rows) row.value=[...new Set(row.events.map(e=>e.stimulus))].join(", ") || "No annotated stimulus";
-    return {rows,receipt:"1 keyless Keenable fetch · 2 publisher files · $0 provider charge",at:new Date().toISOString()};
+    return {rows,receipt:"1 keyless Keenable fetch · 2 publisher files · 0 model tokens · US$0 provider charge",at:new Date().toISOString()};
 
 }
 

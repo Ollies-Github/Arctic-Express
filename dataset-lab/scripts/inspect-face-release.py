@@ -47,8 +47,11 @@ evidence = {
     "faceEvents": len(events), "duplicateIds": len(records) - len(keys),
     "rows": samples, "eventsUrl": report["events_url"], "timingUrl": report["timing_url"],
     "datasetUrl": report["dataset"], "volumeUrl": report["release_volume_url"],
-    "usage": {"searches": report["keenable"]["searches"], "pages": report["keenable"]["pages_fetched"],
+    "usage": {"calls": report["keenable"]["calls"], "searches": report["keenable"]["searches"], "pages": report["keenable"]["pages_fetched"],
               "allowanceUsd": report["keenable"]["allowance_usd"], "prepaidUsd": report["keenable"]["prepaid_usd"],
+              "model": report["anthropic"]["model"], "inputTokens": report["anthropic"]["input_tokens"],
+              "outputTokens": report["anthropic"]["output_tokens"], "cacheRead": report["anthropic"]["cache_read_tokens"],
+              "cacheWrite": report["anthropic"]["cache_write_tokens"], "rateDate": report["anthropic"]["rate_date"],
               "modelEstimatedUsd": report["anthropic"]["estimated_usd"]},
 }
 args.output.write_text(json.dumps(evidence, indent=2) + "\n")

@@ -72,7 +72,7 @@ def credential(name):
 def request_json(url, headers, body=None):
     data = json.dumps(body).encode() if body is not None else None
     with urllib.request.urlopen(
-        urllib.request.Request(url, data=data, headers=headers), timeout=28
+        urllib.request.Request(url, data=data, headers={"User-Agent": "ArcticDatasetLab/1.0", **headers}), timeout=28
     ) as response:
         return json.load(response)
 
@@ -86,7 +86,8 @@ def evidence(topic, release=None):
         )
         return json.loads(result.stdout)
 
-    hits = run(["search", query, "--site", domain, "--max-results", "3"])["results"]
+    search = run(["search", query, "--site", domain, "--max-results", "3"])
+    hits = search["results"]
     hits = [
         h
         for h in hits
@@ -119,6 +120,15 @@ def evidence(topic, release=None):
         "title": page.get("title") or query,
         "url": target,
         "search_candidates": len(hits),
+        "usage": {
+            "model_input_tokens": 0,
+            "model_output_tokens": 0,
+            "keenable_calls": [
+                {"operation": operation, "sku": usage.get("sku"), "cost": usage.get("cost"), "paid": usage.get("paid")}
+                for operation, response in (("search", search), ("fetch", page))
+                for usage in [response.get("usage") or {}]
+            ],
+        },
         "excerpt": page["content"][:900],
         **(
             {
@@ -461,7 +471,7 @@ def create_checkout(brief):
         {
             "product_id": product,
             "request_id": token,
-            "success_url": f"http://127.0.0.1:{PORT}/?report={token}",
+            "success_url": f"http://localhost:{PORT}/?report={token}",
             "metadata": {"report_token": token},
         },
     )

@@ -75,7 +75,7 @@ export function FaceRelease() {
   }
 
   return <main className="releasePage">
-    <header><a className="homeBrand" href="/"><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</a><a href="/">← Workspace</a></header>
+    <header><a className="homeBrand" href="/"><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</a><nav><a href="/monitor">Source monitor ↗</a><a href="/">← Workspace</a></nav></header>
     <div className="releaseIntro">
       <div><p className="eyeline">Haxby object viewing · OpenNeuro {release.snapshot}</p><h1>Find the scans recorded while a face was on screen.</h1>
         <p>Ten labelled fMRI windows from one run, ready to test whether an analysis pipeline lines up images with experiment events.</p>
@@ -116,13 +116,24 @@ export function FaceRelease() {
         <div><dt>Rows linked to both sources</dt><dd>{release.rows.length} / {release.rows.length}</dd></div>
         <div><dt>Coverage</dt><dd>1 person · 1 run</dd></div></dl>
         <p>Use this as a timing test. The label records what was shown on screen. Clinical outcomes and measured brain-response labels are outside its scope.</p>
-        <details><summary>Release file, sources and build cost</summary>
+        <details><summary>Release file and publisher sources</summary>
           <p>Creem delivers <code>labelled-volumes.jsonl</code>. Each row links to the <a href={release.volumeUrl}>source scan</a> and stimulus log. The original imaging files remain on <a href={release.datasetUrl}>OpenNeuro</a>.</p>
           <small>File SHA-256</small><code className="digest">{release.sha256}</code>
-          <p>Original build receipt: {release.usage.searches} Keenable search and {release.usage.pages} fetched pages consumed US${release.usage.allowanceUsd} of allowance, with US${release.usage.prepaidUsd} prepaid spend. Estimated model usage was US${release.usage.modelEstimatedUsd}.</p>
         </details>
       </section>
     </div>
+    <section className="buildReceipt" id="usage" aria-labelledby="usage-title">
+      <p className="eyeline">Original build · {release.usage.rateDate}</p>
+      <h2 id="usage-title">Token usage and cost</h2>
+      <div className="receiptGrid">
+        <div><h3>Anthropic</h3><p><strong>{release.usage.inputTokens.toLocaleString("en-US")}</strong> input tokens · <strong>{release.usage.outputTokens.toLocaleString("en-US")}</strong> output tokens</p>
+          <p><code>{release.usage.model}</code><br/>Cache reads {release.usage.cacheRead} · writes {release.usage.cacheWrite}</p>
+          <p>Estimated model cost <b>US${release.usage.modelEstimatedUsd}</b>. The build receipt records usage. Invoice total unavailable.</p></div>
+        <div><h3>Keenable</h3><p><strong>{release.usage.calls}</strong> API calls</p><p>{release.usage.searches} search and one batch fetch covering {release.usage.pages} publisher files.</p>
+          <p><b>US${release.usage.allowanceUsd}</b> in free allowance used · <b>US${release.usage.prepaidUsd}</b> prepaid spend.</p></div>
+      </div>
+      <p className="receiptFoot">Rechecking the join uses a keyless fetch and zero model tokens. Creem’s US$5 is the buyer’s test price for the file.</p>
+    </section>
     <PriceFeedback/>
     <footer><span>Arctic Dataset Lab</span><a href="/">Return to workspace ↑</a></footer>
   </main>;

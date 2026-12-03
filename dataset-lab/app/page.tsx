@@ -19,7 +19,7 @@ const titles={fmri:"Visual stimulus fMRI",county:"Air quality & asthma",rail:"Ro
 const details={fmri:"Haxby object viewing · participant 1 · run 01",county:"Alabama counties · EPA and CDC · 2022",rail:"Train 265 · Digitraffic · December 2025"};
 const actions={fmri:"Only faces",county:"Only full-year coverage",rail:"Only over 15 minutes late"};
 const choices={fmri:["all","face","cat","house","bottle","chair","shoe","scissors","scrambledpix","unannotated"],county:["all","365 days"],rail:["all","over 15 min"]};
-const defaults="Local snapshot · 0 provider calls · $0";
+const defaults="Local snapshot · 0 provider calls · 0 model tokens · US$0";
 export default function Home(){
   const [topic,T]=useState<Topic>("fmri"),[filter,F]=useState("all"),[vols,V]=useState(atlas.fmri),[view,I]=useState(19);
   const [chat,C]=useState<Msg[]>([]),[query,Q]=useState(""),[cost,K]=useState(defaults);
@@ -34,12 +34,12 @@ export default function Home(){
   useEffect(()=>{if(ready)sessionStorage.setItem("atlas-test-v1",JSON.stringify({topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected}));if(log.current)log.current.scrollTop=log.current.scrollHeight},[ready,topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected]);
   const rows=topic==="fmri"?vols.filter(r=>filter==="all"||(filter==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===filter))):topic==="county"?atlas.county.filter(r=>filter==="all"||r.days_with_aqi===365):atlas.rail.filter(r=>filter==="all"||r.delay_seconds>900);
   function message(role:string,text:string){C(v=>[...v,{role,text}].slice(-30))}
-  function select(t:Topic,f="all"){setCustom(false);T(t);F(f);setResearch(false);N("");if(t==="fmri"&&f!=="all"){const i=vols.findIndex(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f));if(i>=0)I(i)}}
+  function select(t:Topic,f="all"){K(defaults);setCustom(false);T(t);F(f);setResearch(false);N("");if(t==="fmri"&&f!=="all"){const i=vols.findIndex(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f));if(i>=0)I(i)}}
   function reject(){
     if(!plan)return;
     const note="Request dismissed before any provider call.";
-    setRun({plan,steps:[],status:"rejected",started:Date.now(),elapsed:0,receipt:"0 calls · $0",note});
-    K("Plan rejected · 0 provider calls · $0");setPlan(null);setEditing(false);Q("");message("Lab",note);
+    setRun({plan,steps:[],status:"rejected",started:Date.now(),elapsed:0,receipt:"0 calls · 0 model tokens · US$0",note});
+    K("Plan rejected · 0 provider calls · 0 model tokens · US$0");setPlan(null);setEditing(false);Q("");message("Lab",note);
   }
   function revise(){
     if(!plan)return;
@@ -100,7 +100,7 @@ export default function Home(){
       else{setPlan({...plan,change:text})}
       setEditing(false);message("Lab","Updated the proposed request. Review it before running.");return;
     }
-    if(/^(what did (it|this) cost|show (api )?usage|show receipt)$/.test(s)){message("Lab",cost);return}
+    if(/^(?:what did (?:it|this) cost|show (?:api )?usage|show receipt|(?:show )?token usage(?: and cost)?|how many tokens(?: did (?:it|this) use)?)$/.test(s)){message("Lab",cost);return}
     if(/^(refresh( the)? (fmri|mri)( join)?|rebuild the join)$/.test(s)){setPlan(proposal(text));return}
     if(/^(show all|reset filter|all rows)$/.test(s)){select(topic);message("Lab","Showing every row in "+titles[topic]+".");return}
     const label=s.match(/^(?:show |keep |find )?(?:only |just )?(faces?|cats?|houses?|bottles?|chairs?|shoes?|scissors|scrambledpix|unannotated)(?: volumes?)?$/)?.[1];
@@ -110,13 +110,13 @@ export default function Home(){
     if(local){select(local[0] as Topic);message("Lab","Loaded "+local[1]+".");return}
     setPlan(proposal(text));
   }
-  async function match(blob:Blob){B(true);try{const i=await nearestSlice(blob);select("fmri");I(i);N("Closest by normalized pixel correlation: "+vols[i].id+". Comparison is limited to this run’s 121 axial previews.");K("Image compared on this device · 0 provider calls · $0")}catch(e){N(e instanceof Error?e.message:"Could not read the image.")}finally{B(false)}}
+  async function match(blob:Blob){B(true);try{const i=await nearestSlice(blob);select("fmri");I(i);N("Closest by normalized pixel correlation: "+vols[i].id+". Comparison is limited to this run’s 121 axial previews.");K("Image compared on this device · 0 provider calls · 0 model tokens · US$0")}catch(e){N(e instanceof Error?e.message:"Could not read the image.")}finally{B(false)}}
   function download(){saveJson(topic+"-report.json",{collection:titles[topic],filter,source_state:topic==="fmri"?origin:"Saved publisher snapshot",sources:sources[topic],rows})}
   const pendingPlan=plan||(run?.status==="running"?run.plan:null);
   const exploring=pendingPlan?.kind==="refresh"?null:pendingPlan;
   const subject=exploring?exploring.terms:research&&batch?batch.title:titles[topic];
   const showScan=!exploring&&!research&&topic==="fmri";
-  return <main><header><b><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</b><a className="releaseNav" href={releasePage}>Inspect the US$5 dataset ↗</a></header>
+  return <main><header><b><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</b><nav aria-label="Research tools"><a className="releaseNav" href="/monitor">Source monitor ↗</a><a className="releaseNav" href={releasePage}>US$5 dataset ↗</a></nav></header>
    <div className="hero"><div><p>{custom?"Customer dataset":exploring?"Dataset request":research&&batch?methods[batch.kind].label:details[topic]}</p><h1>{custom?"Made to order":subject}</h1></div>
    <nav aria-label="Collections">{(Object.keys(titles) as Topic[]).map(t=><button key={t} aria-pressed={!custom&&!exploring&&!research&&t===topic} onClick={()=>select(t)} disabled={busy}>{t==="fmri"?"fMRI":t==="rail"?"Rail":"Air quality"}</button>)}{batch&&<button disabled={busy} aria-pressed={research} onClick={()=>{setCustom(false);setResearch(true)}}>Latest search</button>}</nav></div>
    <div hidden={!custom}><CustomDataset close={()=>setCustom(false)}/></div>
