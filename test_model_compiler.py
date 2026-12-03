@@ -135,6 +135,13 @@ class ModelCompilerTests(unittest.TestCase):
         self.assertEqual(by_drink["Red Bull 250mL"]["field_sources"]["caffeine_mg"]["provider"], "src-a.example")
         self.assertEqual(by_drink["Red Bull 250mL"]["field_sources"]["hr_change_bpm"]["provider"], "pmc.example")
 
+    def test_compound_duration_and_tonne_scale_grounding(self):
+        outage_nums = model_compiler.passage_numbers("AWS outage lasted 4 h 17 min across us-east-1.")
+        self.assertTrue(model_compiler.number_grounded(257, outage_nums))
+        dac_nums = model_compiler.passage_numbers("Facility planned for 1.32 Mt CO2 per year and pilot 4 kt.")
+        self.assertTrue(model_compiler.number_grounded(1320000, dac_nums))
+        self.assertTrue(model_compiler.number_grounded(4000, dac_nums))
+
 
 if __name__ == "__main__":
     unittest.main()

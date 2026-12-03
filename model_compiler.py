@@ -264,10 +264,15 @@ UNIT_CONV_RE = re.compile(
     r"([-+−–]?\d+(?:,\d{3})*(?:\.\d+)?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b)\s*"
     r"(g\s*/\s*cm[³3]|grams?\s+per\s+cubic\s+centimet(?:er|re)|"
     r"fl\.?\s*oz\.?|fluid\s+ounces?|ounces?|oz\b|ml\b|millilit(?:er|re)s?|lit(?:er|re)s?|(?<=\d)\s*l\b|"
+    r"mt\b|megaton(?:ne)?s?|kt\b|kiloton(?:ne)?s?|ton(?:ne)?s?\b|"
     r"kg\b|kilograms?|mg\b|milligrams?|grams?|(?<=\d)\s*g\b|"
     r"miles?|mi\b|km\b|kilomet(?:er|re)s?|feet|foot|ft\b|met(?:er|re)s?\b|lbs?\b|pounds?|"
-    r"gw\b|gigawatts?|mw\b|megawatts?|hours?|hrs?\b|minutes?|mins?\b|"
+    r"gw\b|gigawatts?|mw\b|megawatts?|hours?|hrs?\b|(?<=\d)\s*h\b|minutes?|mins?\b|"
     r"[°⁰]\s*f\b|deg(?:rees?)?\s*f\b|[°⁰]\s*c\b|deg(?:rees?)?\s*c\b)",
+    re.I,
+)
+COMPOUND_DURATION_RE = re.compile(
+    r"\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\s*(?:and\s+)?(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)\b",
     re.I,
 )
 AMBIENT_ZERO_RE = re.compile(
@@ -380,6 +385,15 @@ def passage_numbers(passage: str) -> list[float]:
         if mult and word in NUMBER_WORDS:
             _add_rounded(values, NUMBER_WORDS[word] * mult)
 
+    # Compound durations like "4 h 17 min" or "2 hours 30 minutes" -> minutes and hours.
+    for h_raw, m_raw in COMPOUND_DURATION_RE.findall(passage):
+        try:
+            total_min = float(h_raw) * 60.0 + float(m_raw)
+            _add_rounded(values, total_min)
+            _add_rounded(values, total_min / 60.0)
+        except ValueError:
+            continue
+
     # Standard physical unit conversions when the unit explicitly accompanies the number.
     for num_raw, unit_raw in UNIT_CONV_RE.findall(passage):
         tok = num_raw.strip().casefold()
@@ -405,6 +419,13 @@ def passage_numbers(passage: str) -> list[float]:
             _add_rounded(values, val / 1000.0)
         elif u == "l" or u.startswith("lit"):
             _add_rounded(values, val * 1000.0)
+        elif u == "mt" or u.startswith("megaton"):
+            _add_rounded(values, val * 1_000_000.0)
+            _add_rounded(values, val * 1_000.0)
+        elif u == "kt" or u.startswith("kiloton"):
+            _add_rounded(values, val * 1_000.0)
+        elif u.startswith("ton"):
+            _add_rounded(values, val * 1_000.0)
         elif u == "kg" or u.startswith("kilogram"):
             _add_rounded(values, val * 1000.0)
             _add_rounded(values, val * 2.20462)
@@ -428,7 +449,7 @@ def passage_numbers(passage: str) -> list[float]:
             _add_rounded(values, val * 1000.0)
         elif u.startswith("mw") or u.startswith("megawatt"):
             _add_rounded(values, val / 1000.0)
-        elif u.startswith("hour") or u.startswith("hr"):
+        elif u == "h" or u.startswith("hour") or u.startswith("hr"):
             _add_rounded(values, val / 24.0)
             _add_rounded(values, val * 60.0)
         elif u.startswith("min"):
