@@ -9,7 +9,7 @@ type Msg={role:string;text:string};
 import {lookup, methods, proposal, type Plan, type Run} from "../lib/review";
 import {CustomDataset} from "../components/custom-dataset";
 import {Activity, CandidateReview, PlanReview, type Collection} from "../components/research-review";
-const checkout="https://www.creem.io/test/payment/prod_6p3nu2pH28O2E5Gb1Nipmr";
+const releasePage="/releases/haxby-faces";
 function saveJson(name:string,value:unknown){
   const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));
   const link=document.createElement("a"); link.href=url; link.download=name; link.click();
@@ -116,7 +116,7 @@ export default function Home(){
   const exploring=pendingPlan?.kind==="refresh"?null:pendingPlan;
   const subject=exploring?exploring.terms:research&&batch?batch.title:titles[topic];
   const showScan=!exploring&&!research&&topic==="fmri";
-  return <main><header><b><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</b><span>Research workspace</span></header>
+  return <main><header><b><span className="brandmark" aria-hidden="true">≋</span> Arctic Dataset Lab</b><a className="releaseNav" href={releasePage}>Inspect the US$5 dataset ↗</a></header>
    <div className="hero"><div><p>{custom?"Customer dataset":exploring?"Dataset request":research&&batch?methods[batch.kind].label:details[topic]}</p><h1>{custom?"Made to order":subject}</h1></div>
    <nav aria-label="Collections">{(Object.keys(titles) as Topic[]).map(t=><button key={t} aria-pressed={!custom&&!exploring&&!research&&t===topic} onClick={()=>select(t)} disabled={busy}>{t==="fmri"?"fMRI":t==="rail"?"Rail":"Air quality"}</button>)}{batch&&<button disabled={busy} aria-pressed={research} onClick={()=>{setCustom(false);setResearch(true)}}>Latest search</button>}</nav></div>
    <div hidden={!custom}><CustomDataset close={()=>setCustom(false)}/></div>
@@ -135,5 +135,5 @@ export default function Home(){
    <div className="scope">{exploring?<><small>Provider</small><h3>{methods[exploring.kind].tool}</h3><p>{methods[exploring.kind].detail}</p><small>Request</small><p>{lookup(exploring)}</p></>:research&&batch?<><small>Selected / candidates</small><h3>{selected.length} / {batch.assets.length}</h3><p>{batch.title}</p><small>Retrieved</small><p>{new Date(batch.at).toLocaleString()}</p></>:<><small>Matching records</small><h3>{rows.length}</h3><p>{details[topic]}</p></>}</div></>}</section></div>
    {exploring?null:research&&batch?<CandidateReview batch={batch} selected={selected} choose={url=>setSelected(prev=>prev.includes(url)?prev.filter(u=>u!==url):[...prev,url])} download={()=>saveJson("selected-records.json",{...batch,assets:batch.assets.filter(a=>selected.includes(a.url)),review:"User-selected source metadata"})}/>:<section className="result"><div className="resultHead"><div><small>{topic==="fmri"?origin:"Saved publisher snapshot"}</small><h2>{rows.length} matching records</h2></div><label>Filter <select value={filter} onChange={e=>select(topic,e.target.value)}>{choices[topic].map(f=><option key={f}>{f}</option>)}</select></label><button onClick={download}>Export JSON</button></div>
    <div className="scroll"><table><thead><tr>{(topic==="fmri"?["Volume","Window start (s)","Stimulus"]:topic==="county"?["County FIPS","County","Adult asthma (%)","Median AQI"]:["Service date","Station","Arrival delay (s)"]).map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{row.id}</td><td>{row.anchor}</td><td>{"delay_seconds" in row?row.delay_seconds:row.value}</td>{"median_aqi" in row&&<td>{row.median_aqi}</td>}</tr>)}</tbody></table></div><details><summary>Publisher sources</summary><ul>{sources[topic].map(u=><li key={u}><a href={u} target="_blank" rel="noreferrer">{u}</a></li>)}</ul></details></section>}
-   </div>{!custom&&<footer><div><small>Creem · Test checkout</small><b>Haxby fMRI · Face stimulus dataset</b><p>10 volume records with stimulus timing and source links. JSONL download.</p></div><a href={checkout} target="_blank" rel="noreferrer">Open $5 test checkout ↗</a></footer>}</main>
+   </div>{!custom&&!research&&!exploring&&topic==="fmri"&&<footer><div><small>Fixed dataset release</small><b>Haxby fMRI · Face stimulus windows</b><p>Inspect a row, recheck the labels and see what the US$5 file includes.</p></div><a href={releasePage}>Review the dataset ↗</a></footer>}</main>
 }
