@@ -757,6 +757,7 @@ def find_entity_photo(
     download_bytes,
     ask_vision,
     used_hashes: set,
+    observe_sources=lambda *urls: None,
 ) -> tuple[dict, bytes, str] | None:
     """Find and vision-verify one real, openly licensed photograph for a specific entity row."""
     clean_entity = re.sub(r"\([^)]*\)", "", entity_label or "").strip()
@@ -774,6 +775,7 @@ def find_entity_photo(
     for query in queries:
         for finder, init_arg in ((image_datasets.commons_page, {}), (image_datasets.openverse_page, 1)):
             found, _ = finder(query, init_arg, load_api)
+            observe_sources(*(pic.reference.get("url") or pic.url for pic in found))
             for pic in found:
                 title = (pic.reference.get("title") or "") + " " + pic.url
                 if NON_PHOTO_TITLE_RE.search(title):

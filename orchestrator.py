@@ -238,6 +238,7 @@ def run_orchestrator(
     max_turns: int | None = None,
     row_id_offset: int = 0,
     existing_labels: list[str] | None = None,
+    observe_sources=lambda *urls: None,
 ) -> dict:
     """Run Claude as the autonomous dataset orchestrator with deterministic quote/number verification."""
     if max_turns is None:
@@ -410,6 +411,7 @@ def run_orchestrator(
             download_bytes=read_image_bytes,
             ask_vision=ask_vision,
             used_hashes=snapshot_hashes,
+            observe_sources=observe_sources,
         )
         if not found:
             return {"photo_id": None, "reason": f"No verified real photo found for {entity_name}."}

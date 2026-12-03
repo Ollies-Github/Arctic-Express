@@ -250,24 +250,34 @@ def create_checkout(*, base_url: str, build_id: str) -> dict:
     product = _request_json("GET", f"/products?{urllib.parse.urlencode({'product_id': prod})}")
     if product.get("billing_type") != "onetime" or product.get("currency") != quote["currency"]:
         raise CreemError("The configured Creem product must be a one-time USD product.")
+    return _open_checkout(base_url, prod, quote, build_id=build_id)
 
+
+def create_shop_checkout(*, base_url: str, slug: str, product: dict) -> dict:
+    quote = {"amount": product["price"], "currency": product["currency"]}
+    return _open_checkout(base_url, product["id"], quote, shop_slug=slug)
+
+
+def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
     token = secrets.token_urlsafe(18)
     parsed_base = urllib.parse.urlsplit(base_url.rstrip("/"))
     if parsed_base.hostname == "127.0.0.1":
         netloc = f"localhost:{parsed_base.port}" if parsed_base.port else "localhost"
         base_url = urllib.parse.urlunsplit((parsed_base.scheme, netloc, parsed_base.path, "", ""))
-    query = {"creem_order": token, "build_id": build_id}
+    target = {"shop_item": shop_slug} if shop_slug else {"build_id": build_id}
+    query = {"creem_order": token, **target}
     success_url = f"{base_url.rstrip('/')}/?{urllib.parse.urlencode(query)}"
 
     payload = {
         "product_id": prod,
         "request_id": token,
         "units": 1,
-        "custom_price": quote["amount"],
         "success_url": success_url,
-        "metadata": {"order_token": token, "build_id": build_id,
-                     "claude_tokens": str(quote["tokens"]), "dataset_bytes": str(quote["bytes"])},
+        "metadata": {"order_token": token, **target},
     }
+    if not shop_slug:
+        payload["custom_price"] = quote["amount"]
+        payload["metadata"].update(claude_tokens=str(quote["tokens"]), dataset_bytes=str(quote["bytes"]))
     response = _request_json("POST", "/checkouts", payload=payload)
     checkout_url = response.get("checkout_url", "")
     checkout_id = response.get("id", "")
@@ -275,7 +285,7 @@ def create_checkout(*, base_url: str, build_id: str) -> dict:
     host = (parsed.hostname or "").lower()
     if not checkout_id or parsed.scheme != "https" or (host != "creem.io" and not host.endswith(".creem.io")):
         raise CreemError("Creem returned an unexpected checkout URL.")
-    if response.get("custom_price") != quote["amount"]:
+    if not shop_slug and response.get("custom_price") != quote["amount"]:
         raise CreemError("Creem did not confirm the quoted dataset price.")
 
     record = {
@@ -284,6 +294,7 @@ def create_checkout(*, base_url: str, build_id: str) -> dict:
         "checkout_url": checkout_url,
         "product_id": prod,
         "build_id": build_id,
+        "shop_slug": shop_slug,
         "quote": quote,
         "status": response.get("status", "pending"),
         "paid": False,
@@ -306,6 +317,7 @@ def create_checkout(*, base_url: str, build_id: str) -> dict:
         "product_id": prod,
         "quote": quote,
         "mode": "test" if "test-api" in api_base() else "live",
+        "shop_slug": shop_slug,
     }
 
 
@@ -331,7 +343,7 @@ def _apply_checkout_payload(record: dict, checkout: dict) -> bool:
     quote = record.get("quote")
     if is_paid and quote and (
         checkout.get("id") != record["checkout_id"]
-        or checkout.get("custom_price") != quote["amount"]
+        or (not record.get("shop_slug") and checkout.get("custom_price") != quote["amount"])
         or order.get("product") != record["product_id"]
         or order.get("currency") != quote["currency"]
         or type(order.get("amount")) is not int
@@ -371,6 +383,7 @@ def verify_order(token: str) -> dict:
     return {
         "token": record["token"],
         "build_id": record.get("build_id"),
+        "shop_slug": record.get("shop_slug"),
         "checkout_id": record.get("checkout_id"),
         "order_id": record.get("order_id"),
         "product_id": record.get("product_id"),

@@ -8,10 +8,45 @@ export const stages = [
   {key: 7, id: 'payment', name: 'Deliver', description: 'Quote and release the full export through Creem.'},
 ];
 
-export function binaryIndex(entries, start = 0, end = entries.length) {
-  if (start >= end) return null;
-  const mid = start + Math.floor((end - start) / 2);
-  return {stage: entries[mid], left: binaryIndex(entries, start, mid), right: binaryIndex(entries, mid + 1, end)};
+const stageById = new Map(stages.map(stage => [stage.id, stage]));
+const height = branch => branch?.height ?? 0;
+
+function branchFor(stage, left = null, right = null) {
+  return {stage, left, right, height: 1 + Math.max(height(left), height(right))};
+}
+
+function rotateLeft({stage, left, right}) {
+  return branchFor(right.stage, branchFor(stage, left, right.left), right.right);
+}
+
+function rotateRight({stage, left, right}) {
+  return branchFor(left.stage, left.left, branchFor(stage, left.right, right));
+}
+
+function insert(branch, stage) {
+  if (!branch) return branchFor(stage);
+  let {left, right} = branch;
+  if (stage.key < branch.stage.key) left = insert(left, stage);
+  else right = insert(right, stage);
+  const balance = height(left) - height(right);
+  if (balance > 1) {
+    if (height(left.right) > height(left.left)) left = rotateLeft(left);
+    return rotateRight(branchFor(branch.stage, left, right));
+  }
+  if (balance < -1) {
+    if (height(right.left) > height(right.right)) right = rotateRight(right);
+    return rotateLeft(branchFor(branch.stage, left, right));
+  }
+  return branchFor(branch.stage, left, right);
+}
+
+export function observedTree(observed) {
+  let tree = null;
+  for (const id of observed.keys()) {
+    const stage = stageById.get(id);
+    if (stage) tree = insert(tree, stage);
+  }
+  return tree;
 }
 
 function element(tag, label, name) {
@@ -37,20 +72,77 @@ export function evidenceLink(url, name) {
   return element('span', name || 'Source unavailable');
 }
 
-export function createBuildTree({container, heading, description, count, log}) {
+export function createBuildTree({container, heading, description, count, log, size}) {
   const nodes = new Map();
   const events = new Map();
-  let selected = 'compile';
+  let selected = null;
   let active = null;
   let mode = 'ready';
   let manual = false;
+  let topology = null;
+  let layoutFrame = null;
+  let linkFrame = null;
+  let linkMotionEnd = 0;
+  const links = element('canvas', '', 'bst-links');
+  links.setAttribute('aria-hidden', 'true');
+  const ink = links.getContext('2d');
+  const root = element('ol', '', 'bst-root');
+  container.append(links, root);
 
-  function renderBranch(branch) {
-    const {stage, left, right} = branch;
-    const item = element('li', '', 'bst-subtree');
+  function drawLinks() {
+    linkFrame = null;
+    const bounds = links.getBoundingClientRect();
+    if (!ink || !bounds.width || !bounds.height) return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(bounds.width * ratio);
+    const height = Math.round(bounds.height * ratio);
+    if (links.width !== width) links.width = width;
+    if (links.height !== height) links.height = height;
+    ink.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ink.clearRect(0, 0, bounds.width, bounds.height);
+    if (!topology) return;
+    const colors = getComputedStyle(container);
+    const muted = colors.getPropertyValue('--connector').trim();
+    const signal = colors.getPropertyValue('--signal').trim();
+    const boxes = new Map([...nodes].map(([id, {button}]) => [id, button.getBoundingClientRect()]));
+
+    function connect(parent) {
+      const start = boxes.get(parent.stage.id);
+      for (const child of [parent.left, parent.right]) {
+        if (!child) continue;
+        const end = boxes.get(child.stage.id);
+        const x1 = start.left + start.width / 2 - bounds.left;
+        const x2 = end.left + end.width / 2 - bounds.left;
+        const y1 = start.bottom - bounds.top;
+        const y2 = end.top - bounds.top;
+        const elbow = (y1 + y2) / 2;
+        ink.strokeStyle = nodes.get(child.stage.id).button.parentElement.dataset.path === 'true' ? signal : muted;
+        ink.beginPath();
+        ink.moveTo(x1, y1);
+        ink.lineTo(x1, elbow);
+        ink.lineTo(x2, elbow);
+        ink.lineTo(x2, y2);
+        ink.stroke();
+        connect(child);
+      }
+    }
+
+    connect(topology);
+    if (performance.now() < linkMotionEnd) scheduleLinks();
+  }
+
+  function scheduleLinks() {
+    if (linkFrame === null) linkFrame = requestAnimationFrame(drawLinks);
+  }
+
+  new ResizeObserver(scheduleLinks).observe(container);
+
+  function nodeFor(stage) {
+    if (nodes.has(stage.id)) return nodes.get(stage.id);
     const button = element('button', '', 'bst-node');
     button.type = 'button';
     button.setAttribute('aria-controls', log.id);
+    button.dataset.stage = stage.id;
     const name = element('strong', stage.name);
     const state = element('span', '', 'node-state');
     button.append(element('span', String(stage.key).padStart(2, '0'), 'node-key'), name, state);
@@ -61,20 +153,74 @@ export function createBuildTree({container, heading, description, count, log}) {
         heading.scrollIntoView({block: 'nearest'});
       }
     });
-    item.append(button);
-    nodes.set(stage.id, {button, state});
+    const node = {button, state};
+    nodes.set(stage.id, node);
+    return node;
+  }
+
+  function renderBranch(branch, side) {
+    const {stage, left, right} = branch;
+    const item = element('li', '', 'bst-subtree');
+    item.dataset.stage = stage.id;
+    item.dataset.side = side;
+    item.append(nodeFor(stage).button);
     if (left || right) {
       const children = element('ol', '', 'bst-children');
-      if (left) children.append(renderBranch(left));
-      if (right) children.append(renderBranch(right));
+      if (left) children.append(renderBranch(left, 'left'));
+      if (right) children.append(renderBranch(right, 'right'));
       item.append(children);
     }
     return item;
   }
 
+  function paint(animate = false) {
+    if (layoutFrame !== null) cancelAnimationFrame(layoutFrame);
+    layoutFrame = null;
+    const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mounted = [...root.querySelectorAll('.bst-node')];
+    const before = motion ? new Map(mounted.map(button => [button, button.getBoundingClientRect()])) : new Map();
+    for (const button of mounted) button.getAnimations().forEach(animation => animation.cancel());
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
+    topology = observedTree(events);
+    root.replaceChildren();
+    container.dataset.empty = String(!topology);
+    size.textContent = `${events.size} / ${stages.length} stages observed`;
+    linkMotionEnd = 0;
+    if (!topology) {
+      scheduleLinks();
+      return;
+    }
+    root.append(renderBranch(topology, 'root'));
+    if (focused && root.contains(focused)) focused.focus({preventScroll: true});
+    refreshNodes();
+    if (motion) {
+      for (const button of root.querySelectorAll('.bst-node')) {
+        const previous = before.get(button);
+        if (!previous) {
+          button.animate([{opacity: .45}, {opacity: 1}], {duration: 95, easing: 'ease-out'});
+          continue;
+        }
+        const now = button.getBoundingClientRect();
+        const x = previous.left - now.left;
+        const y = previous.top - now.top;
+        if (Math.abs(x) > .5 || Math.abs(y) > .5) {
+          const duration = 140;
+          button.animate(
+            [{transform: `translate(${x}px, ${y}px)`}, {transform: 'none'}],
+            {duration, easing: 'cubic-bezier(.2,.8,.2,1)'},
+          );
+          linkMotionEnd = performance.now() + duration + 16;
+        }
+      }
+    }
+  }
+
+  function schedulePaint() {
+    if (layoutFrame === null) layoutFrame = requestAnimationFrame(() => paint(true));
+  }
+
   function stateFor(stageId) {
     const entries = events.get(stageId) || [];
-    if (!entries.length) return mode === 'complete' || mode === 'failed' ? 'No trace' : 'Waiting';
     if (mode === 'running' && active === stageId) return 'Running';
     if (mode === 'failed' && active === stageId) return 'Stopped';
     if (entries.at(-1)?.state === 'pending') return 'Pending';
@@ -83,13 +229,21 @@ export function createBuildTree({container, heading, description, count, log}) {
   }
 
   function refreshNodes() {
-    for (const stage of stages) {
-      const {button, state} = nodes.get(stage.id);
-      const label = stateFor(stage.id);
+    const key = stages.find(stage => stage.id === selected)?.key;
+    const path = new Set();
+    for (let cursor = topology; key && cursor; cursor = key < cursor.stage.key ? cursor.left : cursor.right) {
+      path.add(cursor.stage.id);
+      if (key === cursor.stage.key) break;
+    }
+    for (const [id, {button, state}] of nodes) {
+      if (!root.contains(button)) continue;
+      const label = stateFor(id);
       state.textContent = label;
       button.dataset.state = label.toLowerCase().replaceAll(' ', '-');
-      button.setAttribute('aria-pressed', String(stage.id === selected));
+      button.parentElement.dataset.path = String(path.has(id));
+      button.setAttribute('aria-pressed', String(id === selected));
     }
+    scheduleLinks();
   }
 
   function describe(entry) {
@@ -107,12 +261,12 @@ export function createBuildTree({container, heading, description, count, log}) {
   function refreshInspector() {
     const stage = stages.find(entry => entry.id === selected);
     const visible = events.get(selected) || [];
-    heading.textContent = `${String(stage.key).padStart(2, '0')} ${stage.name}`;
-    description.textContent = stage.description;
+    heading.textContent = stage ? `${String(stage.key).padStart(2, '0')} ${stage.name}` : 'Stage details';
+    description.textContent = stage?.description || 'Inspect sources and decisions as the build runs.';
     count.textContent = visible.length ? `${visible.length.toLocaleString()} ${visible.length === 1 ? 'event' : 'events'}` : '';
     log.replaceChildren();
     if (!visible.length) {
-      log.append(element('li', 'No events recorded for this stage.', 'empty-log'));
+      log.append(element('li', 'No events recorded yet.', 'empty-log'));
       return;
     }
     for (const entry of visible.slice(-80)) log.append(describe(entry));
@@ -130,43 +284,50 @@ export function createBuildTree({container, heading, description, count, log}) {
     return {...entry, phase: entry.title.includes('Search') || entry.title.includes('dataset') ? 'discover' : 'read'};
   }
 
-  function add(raw, follow = true) {
+  function add(raw, follow = true, restoring = false) {
     const entry = normalize(raw);
-    if (!nodes.has(entry.phase)) return;
-    if (!events.has(entry.phase)) events.set(entry.phase, []);
+    if (!stageById.has(entry.phase)) return;
+    const first = !events.has(entry.phase);
+    if (first) events.set(entry.phase, []);
     const group = events.get(entry.phase);
     const same = entry.phase === 'payment' && group.findIndex(event => event.title === entry.title);
     if (typeof same === 'number' && same >= 0) group[same] = entry;
     else group.push(entry);
     if (follow && mode === 'running') active = entry.phase;
-    if (follow && !manual && active) selected = active;
+    if (!selected || (follow && !manual && active)) selected = active || entry.phase;
+    if (restoring) return;
+    if (first) {
+      if (mode === 'running') schedulePaint();
+      else paint();
+    }
     refreshNodes();
     if (selected === entry.phase || (follow && !manual)) refreshInspector();
   }
 
-  const root = element('ol', '', 'bst-root');
-  root.append(renderBranch(binaryIndex(stages)));
-  container.append(root);
-  refreshNodes();
+  paint();
   refreshInspector();
 
   return {
     add,
     reset(nextMode = 'ready') {
       events.clear();
+      nodes.clear();
       active = null;
       manual = false;
       mode = nextMode;
-      select(nextMode === 'running' ? 'plan' : 'compile');
+      paint();
+      select(null);
     },
     finish(nextMode) {
       mode = nextMode;
-      refreshNodes();
+      if (layoutFrame !== null) paint(true);
+      else refreshNodes();
     },
     restore(steps) {
       this.reset('complete');
-      steps.forEach(entry => add(entry, false));
-      select(events.has('compile') ? 'compile' : 'export');
+      steps.forEach(entry => add(entry, false, true));
+      paint();
+      select(events.has('compile') ? 'compile' : events.has('export') ? 'export' : selected);
     },
   };
 }

@@ -111,6 +111,38 @@ class Spend:
 
 
 @dataclass
+class BuildSourceStats:
+    urls: set[str] = field(default_factory=set)
+    parsed_texts: set[tuple[str, bytes]] = field(default_factory=set)
+    line_count: int = 0
+    lock: Lock = field(default_factory=Lock, repr=False)
+
+    def see(self, *urls):
+        canonical = {source_identity(url) for url in urls}
+        with self.lock:
+            self.urls.update(canonical - {""})
+
+    def parse(self, url, text):
+        source = source_identity(url)
+        if not source or not isinstance(text, str) or not text:
+            return
+        signature = (source, hashlib.sha256(text.encode("utf-8")).digest())
+        with self.lock:
+            self.urls.add(source)
+            if signature not in self.parsed_texts:
+                self.parsed_texts.add(signature)
+                self.line_count += sum(bool(line.strip()) for line in text.splitlines())
+
+    def parse_pages(self, pages):
+        for page in pages:
+            self.parse(page.get("url"), page.get("content"))
+
+    def receipt(self):
+        with self.lock:
+            return {"sources_seen": len(self.urls), "unstructured_lines_parsed": self.line_count}
+
+
+@dataclass
 class KeenableSpend(Spend):
     search_calls: int = 0
     fetch_calls: int = 0
@@ -118,6 +150,7 @@ class KeenableSpend(Spend):
     allowance_usd: Decimal = Decimal(0)
     prepaid_usd: Decimal = Decimal(0)
     missing_receipts: int = 0
+    source_stats: BuildSourceStats = field(default_factory=BuildSourceStats)
 
     def start_request(self, method, pages):
         with self.lock:
@@ -279,6 +312,8 @@ def keenable(method: str, payload: dict, spend: KeenableSpend) -> dict:
     if key:
         entries = result.get("results", []) if method == "fetch" else [result]
         spend.record_response(entries, units)
+    if method == "search":
+        spend.source_stats.see(*(item.get("url") for item in result.get("results", [])))
     return result
 
 
@@ -319,6 +354,12 @@ def canonical_url(value: str) -> str:
     return urlunparse(uri._replace(fragment="", query=urlencode(query)))
 
 
+def source_identity(value):
+    url = canonical_url(value) if isinstance(value, str) else ""
+    identifier = post_id(url) if url else None
+    return f"https://x.com/i/status/{identifier}" if identifier else url
+
+
 def provided_pages(brief, source_urls):
     urls = []
     for raw in (*source_urls, *re.findall(r'https://[^\s<>"\]]+', brief)):
@@ -357,6 +398,7 @@ def compute_page_frequency(url, count, spend, emit):
         text = page_analysis.extract_plain_text(page["content"])
         reference.update(title=page.get("title") or url, fetched_url=page.get("url") or url, publisher="Keenable")
         scope = page_analysis.EXTRACTED_METHOD
+    spend.source_stats.parse(url, text)
     emit("source", source=reference, evidence_blocks=1)
     records, stats = page_analysis.rank_words(text, count)
     if not records:
@@ -485,6 +527,7 @@ def gather(sources: list[Source], brief: str, emit, spend: KeenableSpend, posts:
            evidence_chars=MAX_EVIDENCE_CHARS) -> tuple[dict, list[dict]]:
     if not sources:
         return {}, []
+    spend.source_stats.see(*(source.url for source in sources))
     urls = [source.url for source in sources if not source.indexed_text and not is_publisher_archive(source)]
     direct_count = len(sources) - len(urls)
     using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
@@ -538,6 +581,7 @@ def gather(sources: list[Source], brief: str, emit, spend: KeenableSpend, posts:
                 text = original_post(text, post_id(source.url))
             fingerprint = hashlib.sha256(text.encode()).hexdigest()
 
+        spend.source_stats.parse(source.url, text)
         fingerprint_key = (source.year, fingerprint)
         if not text or fingerprint_key in seen_content:
             emit("source_skipped", source=source.reference())
@@ -1262,7 +1306,8 @@ def build_images(brief, message, count, key, keenable_spend, claude_spend, emit,
         with (directory / "dataset.jsonl").open("w", encoding="utf-8") as export:
             try:
                 for row, payload in image_datasets.collect(brief, count, read_image_api, read_image, ask, emit,
-                                                            state, prior_images):
+                                                            state, prior_images,
+                                                            observe_sources=keenable_spend.source_stats.see):
                     accepted += 1
                     row_id = f"row-{accepted:04d}"
                     filename = f"{row_id}.{row.pop('extension')}"
@@ -1290,6 +1335,7 @@ def build_images(brief, message, count, key, keenable_spend, claude_spend, emit,
             "model": MODEL, "years": [], "requested_rows": count, "rows": accepted,
             "rejected_rows": 0, "claude_usage": claude_spend.tokens.copy(), "claude_calls": claude_spend.calls,
             "keenable_usage": keenable_spend.receipt(),
+            **keenable_spend.source_stats.receipt(),
             "sources": [], "stop_reason": stop_reason, "budget_provider": budget_provider,
             "estimated_api_cost_usd": str(claude_spend.spent),
             "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),
@@ -1389,6 +1435,7 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
                 continue
             available = sum(bool(item.get("content")) for item in retrieved)
             emit("fetch_complete", available=available, count=len(batch))
+            keenable_spend.source_stats.parse_pages(retrieved)
             pages.extend(item for item in retrieved if item.get("url") and item.get("content"))
         return pages
 
@@ -1470,6 +1517,7 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
                             download_bytes=read_image_bytes,
                             ask_vision=ask_vision,
                             used_hashes=used_hashes,
+                            observe_sources=keenable_spend.source_stats.see,
                         )
                         if not photo:
                             continue
@@ -1529,6 +1577,7 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
             "rows": len(compiled_rows),
             "rejected_rows": 0,
             **receipt(),
+            **keenable_spend.source_stats.receipt(),
             "sources": saved_sources,
             "stop_reason": stop_reason,
             "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
@@ -1648,6 +1697,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
                 continue
             available = sum(bool(item.get("content")) for item in retrieved)
             emit("fetch_complete", available=available, count=len(batch))
+            keenable_spend.source_stats.parse_pages(retrieved)
             pages.extend(item for item in retrieved if item.get("url") and item.get("content"))
         return pages
 
@@ -1762,6 +1812,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
                         on_row_committed=on_row_committed,
                         row_id_offset=reused_count,
                         existing_labels=existing_labels,
+                        observe_sources=keenable_spend.source_stats.see,
                     )
                     if orch_state.get("has_images"):
                         has_images = True
@@ -1815,6 +1866,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             "rows": len(all_rows),
             "rejected_rows": orch_state.get("rejected", 0),
             **receipt(),
+            **keenable_spend.source_stats.receipt(),
             "sources": merged_sources,
             "stop_reason": stop_reason,
             "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
@@ -1868,6 +1920,14 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         claude_budget = combined - keenable_budget
     keenable_spend = KeenableSpend("Keenable", parse_budget("Keenable", keenable_budget, DEFAULT_KEENABLE_BUDGET))
     claude_spend = ClaudeSpend("Claude", parse_budget("Claude", claude_budget, DEFAULT_CLAUDE_BUDGET))
+    source_stats = keenable_spend.source_stats
+    deliver_event = emit
+
+    def emit(event, **info):
+        if event == "dataset_source":
+            source_stats.see(info["source"].get("url"))
+        deliver_event(event, **info)
+
     def receipt():
         return {"keenable_usage": keenable_spend.receipt(), "claude_calls": claude_spend.calls, "claude_usage": claude_spend.tokens.copy(),
                 "estimated_api_costs_usd": {"keenable": str(keenable_spend.spent), "claude": str(claude_spend.spent)}}
@@ -1961,8 +2021,15 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                 emit("source_warning", message=str(error))
                 continue
             emit("fetch_complete", available=sum(bool(row.get("content")) for row in retrieved), count=len(batch))
+            source_stats.parse_pages(retrieved)
             sources.extend(item for item in retrieved if item.get("url") and item.get("content"))
         return sources
+
+    def read_structured(url):
+        data = read_published_dataset(url)
+        if data:
+            source_stats.see(url)
+        return data
 
     def accept_complete(rows):
         complete = []
@@ -1995,6 +2062,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         with (build_directory / "dataset.jsonl").open("w", encoding="utf-8") as export:
             try:
                 pages = provided_pages(brief, source_urls)
+                source_stats.see(*pages)
                 if posts or recipe:
                     requirements = {"entity": "post", "required_fields": [], "seed_brief": brief, "source_queries": []}
                 else:
@@ -2013,7 +2081,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                 if provided_only and years:
                     raise BuildError("This date comparison needs verified sources for each year. Allow source discovery to build it.")
                 enricher = record_enrichment.Enricher(requirements, brief, research_ask, research_search,
-                                                       research_fetch, read_published_dataset, emit, pages)
+                                                       research_fetch, read_structured, emit, pages)
                 if operation == "word_frequency" and not filter_only and not previous:
                     if requirements["result_limit"]:
                         count = requirements["result_limit"]
@@ -2031,6 +2099,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                         emit("row", row=row)
                 elif recipe:
                     records, references, atlas_snapshot = atlas_recipes.materialize(recipe, stimulus)
+                    source_stats.see(*(ref["url"] for ref in references))
                     saved_sources.update({(ref["url"], None): ref for ref in references})
                     emit("atlas", join=atlas_snapshot["join"], available=len(records))
                     rows_are_tabular = True
@@ -2042,7 +2111,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                         emit("row", row=row)
                     imported_count = accepted
                 elif caffeine and not filter_only and not each_prior and not prioritize_pages:
-                    candidates.append(("imported", caffeine_records.rows(read_published_dataset, emit)))
+                    candidates.append(("imported", caffeine_records.rows(read_structured, emit)))
                 elif not years and not filter_only and not each_prior and not prioritize_pages:
                     candidates.append(("imported", existing_rows(brief, count, emit, posts)))
                 seen_candidates = set()
@@ -2350,6 +2419,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             "id": run_id, "brief": brief, "message": message, "created_at": datetime.now(timezone.utc).isoformat(),
             "model": None if recipe else MODEL, "years": years, "requested_rows": count, "rows": accepted,
             "rejected_rows": rejected, **receipt(),
+            **source_stats.receipt(),
             "sources": list(saved_sources.values()), "stop_reason": stop_reason,
             "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
             "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),

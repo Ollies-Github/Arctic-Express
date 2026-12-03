@@ -1,4 +1,5 @@
 import {createBuildTree, evidenceLink} from './build-tree.js';
+import {createDatasetShop} from './shop.js';
 
 const byId = id => document.getElementById(id);
 const form = byId('build-form');
@@ -9,13 +10,15 @@ const claudeBudget = byId('claude-budget');
 const submit = byId('submit');
 const status = byId('status');
 const checkoutButton = byId('creem-build-checkout');
-const views = ['brief', 'trace', 'dataset'];
+const views = ['brief', 'trace', 'dataset', 'shop'];
 const numbers = new Intl.NumberFormat('en-US');
 const estimatedUSD = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
 const tree = createBuildTree({
   container: byId('build-tree'), heading: byId('inspector-heading'), description: byId('stage-description'),
-  count: byId('inspector-count'), log: byId('stage-events'),
+  count: byId('inspector-count'), log: byId('stage-events'), size: byId('tree-size'),
 });
+const shop = createDatasetShop({jsonRequest, formatPrice, formatBytes,
+  renderRecords: (rows, container) => renderRecords(rows, null, container)});
 
 const stopLabels = {
   target_reached: 'Requested row count reached.',
@@ -62,6 +65,7 @@ function showView(view, {focus = false, changeAddress = false} = {}) {
   if (changeAddress && location.hash !== `#${active}`) history.pushState({}, '', `#${active}`);
   if (currentView === active && !focus) return;
   currentView = active;
+  if (active === 'shop') shop.resume(new URLSearchParams(location.search));
   for (const name of views) byId(`${name}-view`).hidden = name !== active;
   for (const link of document.querySelectorAll('[data-view]')) {
     if (link.dataset.view === active) link.setAttribute('aria-current', 'step');
@@ -197,8 +201,7 @@ function sourceReferences(row) {
   return [...new Map(references.filter(source => source.url).map(source => [source.url, source])).values()];
 }
 
-function renderRecords(rows, id) {
-  const output = byId('output-rows');
+function renderRecords(rows, id, output = byId('output-rows')) {
   output.replaceChildren();
   if (!rows.length) {
     output.append(element('p', 'No preview rows are available.', 'empty-log'));
@@ -277,6 +280,9 @@ function renderExport(build) {
   const output = `/download/${id}`;
   byId('prior-summary').textContent = `Saved export · ${numbers.format(rows)} records`;
   byId('counts').textContent = `${numbers.format(rows)} validated records. Showing ${numbers.format(preview.length)}${unlocked ? '.' : ' in the free preview.'}`;
+  for (const [id, count] of [['sources-seen', build.sources_seen], ['unstructured-lines-parsed', build.unstructured_lines_parsed]]) {
+    byId(id).textContent = Number.isSafeInteger(count) ? numbers.format(count) : 'Not recorded';
+  }
   byId('manifest-link').href = `${output}/manifest.json`;
   byId('dataset-link').href = `${output}/${filename}`;
   byId('dataset-link').textContent = zip ? 'Download ZIP' : 'Download JSONL';
@@ -297,7 +303,7 @@ function renderExport(build) {
   renderRecords(preview, id);
 }
 
-function inspectBuild(build) {
+function inspectBuild(build, {live = false} = {}) {
   currentBuild = build;
   buildId = build.id;
   sessionStorage.setItem('dataset-conversation-build', build.id);
@@ -305,8 +311,8 @@ function inspectBuild(build) {
   byId('run-brief').textContent = build.brief || `Build ${build.id}`;
   byId('brief-context').textContent = `Follow-up to export ${build.id}.`;
   byId('brief-context').hidden = false;
-  tree.restore(build.workflow || []);
-  if (!build.workflow?.length) tree.add({phase: 'export', title: 'Saved export', state: 'done',
+  if (!live) tree.restore(build.workflow || []);
+  if (!live && !build.workflow?.length) tree.add({phase: 'export', title: 'Saved export', state: 'done',
     detail: `${numbers.format(build.rows)} records. This export predates the recorded build trace.`}, false);
   attachDelivery(build);
   renderMetrics(build);
@@ -464,7 +470,8 @@ form.addEventListener('submit', async event => {
       renderMetrics({...usage, rows: accepted, rejected_rows: rejected});
     });
     if (!completion) throw new Error(failure || 'The build disconnected before writing an export.');
-    inspectBuild(await jsonRequest(`/builds/${completion.id}`));
+    inspectBuild(await jsonRequest(`/builds/${completion.id}`), {live: true});
+    tree.finish('complete');
     appendHistory('response', `Exported ${numbers.format(completion.rows)} records.`);
     brief.value = '';
     sessionStorage.removeItem('dataset-brief');
@@ -488,7 +495,9 @@ byId('refine').addEventListener('click', () => {
 });
 
 async function init() {
-  showView(location.hash.slice(1));
+  const query = new URLSearchParams(location.search);
+  const shopReturn = query.has('shop_item');
+  showView(shopReturn ? 'shop' : location.hash.slice(1), {changeAddress: shopReturn});
   drawHistory();
   jsonRequest('/creem/status').then(config => {
     if (!config) return;
@@ -496,7 +505,6 @@ async function init() {
     label.textContent = config.configured ? (config.mode === 'test' ? 'Creem test mode' : 'Creem connected') : 'Creem not configured';
     label.hidden = false;
   }).catch(() => {});
-  const query = new URLSearchParams(location.search);
   const pending = readStorage('pending-creem-order', {});
   const linkedBuild = query.get('build_id') || buildId;
   try {
@@ -506,6 +514,7 @@ async function init() {
     }
     if (!build) build = await jsonRequest('/latest-build');
     if (!running && build) inspectBuild(build);
+    if (shopReturn) return;
     if (query.get('creem_order')) showView('dataset', {changeAddress: true});
     const token = query.get('creem_order') || (pending.build_id === build?.id ? pending.token : null);
     if (token) {

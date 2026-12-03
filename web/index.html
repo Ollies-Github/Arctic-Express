@@ -20,6 +20,7 @@
       <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Brief</a>
       <a href="#trace" data-view="trace"><span>02</span> Build trace</a>
       <a href="#dataset" data-view="dataset"><span>03</span> Dataset</a>
+      <a href="#shop" data-view="shop" class="shop-nav">Dataset Shop</a>
     </nav>
   </header>
 
@@ -83,9 +84,14 @@
       <p class="notice" role="status" id="run-notice" hidden></p>
       <div class="trace-layout">
         <section class="workspace-panel tree-panel" aria-labelledby="tree-heading">
-          <h2 id="tree-heading">Build tree</h2>
-          <p class="section-description">Stage numbers follow build order. Select a node to inspect its evidence.</p>
-          <div id="build-tree" class="binary-tree" aria-label="Binary search tree of build stages"></div>
+          <div class="tree-toolbar">
+            <h2 id="tree-heading">Build tree</h2>
+            <span id="tree-size" class="tree-size"></span>
+          </div>
+          <p class="section-description">Stages appear as they run. Select a node to inspect its evidence.</p>
+          <div id="build-tree" class="binary-tree" aria-label="Binary search tree of build stages">
+            <p class="tree-empty">Waiting for the first build event.</p>
+          </div>
         </section>
         <section class="workspace-panel inspector" aria-labelledby="inspector-heading">
           <div class="inspector-header">
@@ -117,6 +123,16 @@
         <a class="button secondary" href="#brief">Go to brief</a>
       </div>
       <div id="dataset-content" hidden>
+        <dl class="metrics output-metrics" aria-label="Source processing">
+          <div>
+            <dt title="Distinct source URLs discovered or read during this build">Sources seen</dt>
+            <dd id="sources-seen"></dd>
+          </div>
+          <div>
+            <dt title="Nonblank lines in unstructured source text, with identical reads counted once">Unstructured lines parsed</dt>
+            <dd id="unstructured-lines-parsed"></dd>
+          </div>
+        </dl>
         <section class="workspace-panel export-bar" aria-labelledby="export-heading">
           <div>
             <h2 id="export-heading">Export</h2>
@@ -136,6 +152,20 @@
           <div class="table-scroll" id="output-rows" tabindex="0" aria-label="Scrollable dataset preview"></div>
         </section>
       </div>
+    </section>
+    <section class="view" id="shop-view" aria-labelledby="shop-heading" hidden>
+      <header class="shop-header">
+        <div>
+          <h1 id="shop-heading" tabindex="-1">Dataset Shop</h1>
+          <p>Inspect a data sample and its sources before buying a versioned export.</p>
+        </div>
+        <div class="shop-header-actions">
+          <span id="shop-mode" class="shop-mode" hidden></span>
+          <a id="shop-storefront" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Creem storefront</a>
+        </div>
+      </header>
+      <p class="notice" role="status" id="shop-notice" hidden></p>
+      <div class="shop-list" id="shop-products" aria-label="Dataset releases"></div>
     </section>
   </main>
 </body>

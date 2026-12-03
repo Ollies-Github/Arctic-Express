@@ -11,6 +11,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 import creem_billing
+import dataset_shop
 from build_workflow import saved_workflow, save_workflow, step, workflow_steps
 from dataset_builder import BuildError, MAX_ROWS, OUTPUTS, ROOT, build
 
@@ -22,6 +23,7 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/build-tree.js": ("build-tree.js", "text/javascript; charset=utf-8"),
+    "/shop.js": ("shop.js", "text/javascript; charset=utf-8"),
 }
 
 
@@ -66,6 +68,9 @@ class Workspace(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/shop/catalog":
+            self.send_json(200, dataset_shop.shop_info())
+            return
         order_match = re.fullmatch(r"/creem/order/([A-Za-z0-9_-]{8,80})", path)
         if order_match:
             try:
@@ -102,6 +107,8 @@ class Workspace(BaseHTTPRequestHandler):
                         "rows": total_rows,
                         "requested_rows": data.get("requested_rows"),
                         "rejected_rows": data.get("rejected_rows"),
+                        "sources_seen": data.get("sources_seen"),
+                        "unstructured_lines_parsed": data.get("unstructured_lines_parsed"),
                         "created_at": data.get("created_at"),
                         "stop_reason": data.get("stop_reason"),
                         "download_filename": data.get("download_filename"),
@@ -207,7 +214,7 @@ class Workspace(BaseHTTPRequestHandler):
                 self.send_json(code, {"error": str(error)})
             return
 
-        if path not in {"/build", "/creem/checkout"}:
+        if path not in {"/build", "/creem/checkout", "/shop/checkout"}:
             self.send_error(404)
             return
         if self.headers.get("Content-Type", "").partition(";")[0] != "application/json":
@@ -218,18 +225,31 @@ class Workspace(BaseHTTPRequestHandler):
             self.send_error(403)
             return
 
-        if path == "/creem/checkout":
+        if path in {"/creem/checkout", "/shop/checkout"}:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 10_000:
                     raise ValueError()
                 payload = json.loads(self.rfile.read(length))
-                build_id = payload.get("build_id")
-                if not isinstance(build_id, str) or not creem_billing.BUILD_ID.fullmatch(build_id):
+                if path == "/shop/checkout":
+                    slug = payload.get("slug")
+                    if not isinstance(slug, str) or slug not in dataset_shop.LISTINGS:
+                        self.send_json(404, {"error": "This dataset release is unavailable."})
+                        return
+                elif not isinstance(payload.get("build_id"), str) or not creem_billing.BUILD_ID.fullmatch(payload["build_id"]):
                     raise ValueError()
             except (ValueError, KeyError, TypeError, AttributeError):
                 self.send_json(400, {"error": "Invalid Creem checkout request."})
                 return
+            host_header = self.headers.get("Host", f"127.0.0.1:{self.server.server_port}")
+            base_url = f"http://{host_header}"
+            if path == "/shop/checkout":
+                try:
+                    self.send_json(200, dataset_shop.checkout(slug, base_url))
+                except creem_billing.CreemError as error:
+                    self.send_json(502, {"error": str(error)})
+                return
+            build_id = payload["build_id"]
             if not (OUTPUTS / build_id / "manifest.json").is_file():
                 self.send_json(404, {"error": "This build does not exist."})
                 return
@@ -237,9 +257,8 @@ class Workspace(BaseHTTPRequestHandler):
                 self.send_json(409, {"error": "This export is already unlocked."})
                 return
             try:
-                host_header = self.headers.get("Host", f"127.0.0.1:{self.server.server_port}")
                 checkout = creem_billing.create_checkout(
-                    base_url=f"http://{host_header}",
+                    base_url=base_url,
                     build_id=build_id,
                 )
                 self.send_json(200, checkout)

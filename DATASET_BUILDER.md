@@ -18,9 +18,12 @@ python3 app.py
 ```
 
 Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row and
-provider limits. The build opens a trace where seven numbered stages form a
-binary search tree. Select a stage to inspect its recorded events. The Dataset
-view shows the preview table, source references, manifest, and export controls.
+provider limits. The build opens a trace where each stage joins a balanced
+binary search tree when its first event arrives. Select a node to inspect its
+recorded events. The Dataset view shows the preview, export controls, distinct
+source URLs seen, and nonblank lines parsed from unstructured source text.
+Repeated reads of the same text from a source count once. Structured rows and
+images contribute to source coverage only.
 Each successful build writes `dataset.jsonl` and `manifest.json` under a new
 directory in `outputs/`. The row target can be up to 100,000. Large builds
 search and generate in batches, write rows to disk as they pass validation,
@@ -38,6 +41,23 @@ USD test product using `CREEM_TEST_API_KEY` and `CREEM_TEST_PRODUCT_ID`. The sub
 starts at $1.00, adds $0.10 per 10,000 recorded Claude input and output tokens
 and $0.25 per MiB of the downloadable file, then rounds up to the nearest cent.
 Creem calculates tax at checkout.
+
+## Dataset Shop
+
+The shop packages the tracked public rail and water-level snapshots as
+versioned ZIPs containing JSONL and a source manifest. Custom build exports
+stay in the workspace. Each shop page shows sample rows and uses the price of
+the matching Creem product.
+
+Run `python3 scripts/provision_shop.py` with a Creem test API key to attach the
+verified ZIPs to the sandbox products. The script reuses matching releases and
+refuses live credentials. Creem delivers the files through its purchase
+receipt and customer portal. Set `CREEM_STOREFRONT_URL` to show a link to an
+enabled Creem storefront.
+
+The one-time products use Creem's native file delivery. Agentic Marketplace
+discovery requires Creem seller approval and review of each listing in the
+Marketplace dashboard.
 
 The same build runs from the terminal.
 
