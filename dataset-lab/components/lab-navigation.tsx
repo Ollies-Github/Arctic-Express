@@ -1,5 +1,6 @@
 const sections = [
   { id: "workspace", label: "Workspace", href: "/" },
+  { id: "builder", label: "Builder", href: "/builder" },
   { id: "shop", label: "Dataset shop", href: "/shop" },
   { id: "monitor", label: "Monitor", href: "/monitor" },
   { id: "release", label: "MRI release", href: "/releases/haxby-faces" },

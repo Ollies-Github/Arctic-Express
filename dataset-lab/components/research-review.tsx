@@ -2,6 +2,8 @@
 import type {Asset, Kind, Plan, Run} from "../lib/review";
 import {canUseHaxby, lookup, methods} from "../lib/review";
 
+import {builderLink} from "../lib/builder-brief";
+
 export function PlanReview({plan, onChange, approve, reject, revise}:{
   plan:Plan; onChange:(kind:Kind)=>void; approve:()=>void; reject:()=>void; revise:()=>void;
 }){
@@ -16,6 +18,7 @@ export function PlanReview({plan, onChange, approve, reject, revise}:{
     </button>)}</div>
     <dl><dt>{rebuild ? "Output" : "Query"}</dt><dd>{rebuild ? (plan.stimulus ? "Windows overlapping the "+plan.stimulus+" stimulus" : "All 121 volume windows with overlapping events") : lookup(plan)}</dd></dl>
     <div className="controls"><button type="button" className="primary" onClick={approve}>Approve &amp; run</button><button type="button" onClick={revise}>Revise</button><button type="button" className="quiet" onClick={reject}>Reject</button></div>
+    <a className="buildFromSource" href={builderLink(plan.brief)}>Customize the join and review individual rows →</a>
   </section>;
 }
 const statusText={running:"Running",complete:"Complete",rejected:"Rejected",interrupted:"Interrupted",error:"Stopped"};

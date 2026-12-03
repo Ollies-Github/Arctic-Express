@@ -55,6 +55,7 @@ function ProductDetail({ id }: { id: Dataset }) {
       ? "Vol. 020 · two views of the same measured signal · 47.5–50.0 s"
       : id === "rail" ? "Arrival delay in minutes · December departure dates · bar baseline = on time" : note?.image}</figcaption></figure>
     <div className="productMeta"><strong>{product.file}</strong><span>{product.price}</span></div>
+    {["air","rail","winter","haxby"].includes(id)&&<a className="buildFromSource" href={"/builder?pair="+(id==="air"?"county":id==="haxby"?"mri":"rail")}>Build an edition from these sources →</a>}
     <p className="coverageLine"><b>Coverage</b> {id === "haxby" ? "Participant 1 · run 01 · run-relative seconds" : id === "rail" ? "December 2025 departure dates" : note?.dates}</p>
     <section className="knownLimits"><h3>What to know before using it</h3><p>{id === "haxby"
       ? "All ten rows are positive face-stimulus windows from one person and one run. The file records relative seconds. Acquisition month, clinical labels and scan pixels are absent."
@@ -164,7 +165,7 @@ export function DatasetShop() {
           </div>
         </div>
       </section>
-      <footer className="releaseStrip"><strong>Arctic Dataset Lab</strong><a href="/">Build a custom dataset →</a></footer>
+      <footer className="releaseStrip"><strong>Arctic Dataset Lab</strong><a href="/builder">Build a custom dataset →</a></footer>
     </div>
   </main>;
 }

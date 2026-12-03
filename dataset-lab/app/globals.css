@@ -190,3 +190,6 @@ th,td{padding:7px;font-size:.82rem}.result .scroll{max-height:270px}.labNav nav 
 
 .workspaceShopLink{display:inline-block;font-size:.88em;font-weight:620}
 @media(min-width:381px) and (max-width:700px){.labNav nav{gap:clamp(10px,4vw,24px)}}
+
+.buildFromSource{display:inline-block;margin-top:8px;font-weight:650}
+@media(max-width:700px){.labNav nav a[href="/releases/haxby-faces"]:not([aria-current]){display:none}.labNav nav:has(a[href="/releases/haxby-faces"][aria-current]) a[href="/monitor"]{display:none}}
