@@ -269,8 +269,17 @@ function renderEvent(data) {
     case 'requirements':
       selectStage('search');
       activity.textContent = data.status === 'planning'
-        ? 'Claude is identifying the required fields and evidence…'
+        ? 'Claude is planning how to produce the requested records…'
         : `Checking required fields: ${data.fields.join(', ') || 'fields in your brief'}.`;
+      break;
+    case 'page_analysis':
+      selectStage(data.status === 'reading' ? 'fetch' : 'generate');
+      activity.textContent = data.status === 'reading' ? 'Reading the page specified in your brief…'
+        : `Counted ${data.words.toLocaleString()} words across the page body. Saving ${data.rows} ranked records…`;
+      break;
+    case 'replan':
+      selectStage('search');
+      activity.textContent = 'Claude is revising the source search after no new records passed validation…';
       break;
     case 'enrichment_evidence':
       activity.textContent = `Read ${data.count} evidence records for missing fields.`;
@@ -285,6 +294,10 @@ function renderEvent(data) {
       break;
     case 'coverage':
       activity.textContent = `${data.complete} of ${data.checked} reviewed records had evidence for every required field.`;
+      break;
+    case 'import_audit':
+      selectStage('validate');
+      activity.textContent = `Checking ${data.count} shortlisted records against your inclusion and exclusion rules…`;
       break;
     case 'catalog':
       selectStage('search');
@@ -386,7 +399,7 @@ function renderEvent(data) {
       status.className = 'status complete';
       const {id, requested_rows: requested, rows, stop_reason: reason, budget_provider: provider,
         estimated_api_costs_usd: costs} = data.manifest;
-      const reasons = {budget_reached: `${provider} budget reached`, sources_exhausted: 'Usable sources exhausted', provider_error: 'Provider paused the build', filter_applied: 'Follow-up filter applied'};
+      const reasons = {budget_reached: `${provider} budget reached`, sources_exhausted: 'Usable sources exhausted', provider_error: 'Provider paused the build', filter_applied: 'Follow-up filter applied', no_validated_progress: 'Stopped after three batches with no new verified records'};
       activity.textContent = `${rows.toLocaleString()} of ${requested.toLocaleString()} rows exported · ${formatSpend(costs)}`;
       if (reasons[reason]) activity.textContent += ` · ${reasons[reason]}`;
       if (rows > previewLimit) counts.textContent += ` · Showing the first ${previewLimit}`;
@@ -399,6 +412,7 @@ function renderEvent(data) {
       if (data.manifest.imported_rows) parts.push(`${data.manifest.imported_rows} imported`);
       if (data.manifest.reused_rows) parts.push(`${data.manifest.reused_rows} reused`);
       if (data.manifest.generated_rows) parts.push(`${data.manifest.generated_rows} generated`);
+      if (data.manifest.computed_rows) parts.push(`${data.manifest.computed_rows} counted from the page`);
       const join = data.manifest.atlas_snapshot?.join;
       addMessage('response', `${join ? join + ' ' : ''}Exported ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.`);
       break;

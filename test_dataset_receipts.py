@@ -7,9 +7,112 @@ from unittest.mock import patch
 
 import atlas_recipes
 import dataset_builder as builder
+import dataset_catalog
+import page_analysis
 
 
 class DatasetChatTests(unittest.TestCase):
+    def test_exact_page_uses_inferred_limit_and_never_searches(self):
+        url = "https://en.wikipedia.org/wiki/Test"
+        request = f"Rank the three most frequent words on {url}"
+        plan = {"operation": "word_frequency", "source_mode": "provided_only", "result_limit": 3,
+                "entity": "word", "required_fields": [], "seed_brief": request, "source_queries": []}
+        article = {"parse": {"title": "Test", "revid": 120,
+                             "text": "<p>And and all. Next next.</p><table><tr><td>ignored</td></tr></table>"}}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(builder, "OUTPUTS", Path(tmp)), patch.object(
+            builder, "credential", return_value="fixture"
+        ), patch.object(builder.record_enrichment, "plan_request", return_value=plan) as planner, patch.object(
+            builder, "api", return_value=article
+        ) as api, patch.object(builder, "keenable", side_effect=AssertionError("Page route used web discovery")):
+            manifest = builder.build(request, 5, keenable_budget=0)
+            output = (Path(tmp) / manifest["id"] / "dataset.jsonl").read_text()
+
+        self.assertEqual(planner.call_args.args[-1], [url])
+        self.assertIn("action=parse", api.call_args.args[0])
+        self.assertEqual((manifest["rows"], manifest["computed_rows"], manifest["generated_rows"]), (3, 3, 0))
+        self.assertEqual(manifest["sources"][0]["revision"], 120)
+        self.assertEqual(manifest["page_analysis"]["tokens"], 5)
+        self.assertEqual([json.loads(line)["data"] for line in output.splitlines()], [
+            {"rank": 1, "word": "and", "frequency": 2},
+            {"rank": 2, "word": "next", "frequency": 2},
+            {"rank": 3, "word": "all", "frequency": 1},
+        ])
+
+    def test_article_count_excludes_references_and_preserves_inline_words(self):
+        article = (
+            '<div class="toc"><p>ignore</p></div><h2 id="History">History</h2>'
+            '<p>Wed<b>nes</b>day<sup class="reference"><a>ignore</a></sup> '
+            'NASA’s NASA\'s. Café café low-cost.</p><h2 id="References">References</h2><p>ignore</p>'
+        )
+        rows, stats = page_analysis.rank_words(page_analysis.article_text(article), 20)
+        self.assertEqual({row["word"]: row["frequency"] for row in rows}, {
+            "history": 1, "wednesday": 1, "nasa's": 2, "café": 2, "low": 1, "cost": 1,
+        })
+        self.assertEqual(stats["tokens"], 8)
+
+    def test_exact_non_wikipedia_fetch_rejects_truncated_content(self):
+        with patch.object(builder, "credential", return_value="fixture"), patch.object(
+            builder, "keenable", return_value={"results": [{"content": "short", "truncated": True}]}
+        ) as provider:
+            with self.assertRaisesRegex(builder.BuildError, "complete text"):
+                builder.compute_page_frequency("https://example.com/report", 10,
+                                               builder.KeenableSpend("Keenable", Decimal("0.01")), lambda *a, **k: None)
+            self.assertEqual(provider.call_args.args[0], "fetch")
+            self.assertEqual(provider.call_args.args[1]["urls"], ["https://example.com/report"])
+
+    def test_empty_source_batches_trigger_one_replan_and_stop(self):
+        request = "List products from local woodworking shops"
+        plan = {"operation": "records", "source_mode": "discover", "result_limit": 0,
+                "entity": "product", "required_fields": [], "seed_brief": request, "source_queries": []}
+
+        def batches(*args, **kwargs):
+            for index in range(3):
+                yield [builder.Source(f"https://example.com/{index}", "shop")]
+            self.fail("Pulled another source batch after three failed batches")
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(builder, "OUTPUTS", Path(tmp)), patch.object(
+            builder, "credential", return_value="fixture"
+        ), patch.object(builder.record_enrichment, "plan_request", return_value=plan), patch.object(
+            builder, "existing_rows", return_value=iter(())
+        ), patch.object(builder, "source_batches", side_effect=batches), patch.object(
+            builder, "gather", return_value=({}, [])
+        ) as gather, patch.object(builder, "model_json", return_value=({"query": "woodworking shop catalog"}, {})) as model, patch.object(
+            builder, "search_sources", return_value=[]
+        ) as search:
+            with self.assertRaisesRegex(builder.BuildError, "three|3 consecutive"):
+                builder.build(request, 5)
+            self.assertEqual(gather.call_count, 3)
+            self.assertEqual(model.call_count, 1)
+            self.assertEqual(search.call_args.args[0], "woodworking shop catalog")
+
+    def test_names_both_datasets_in_a_merge_brief(self):
+        self.assertEqual(dataset_catalog.dataset_ids("Combine openai/gsm8k and ChilleD/SVAMP"),
+                         ["openai/gsm8k", "ChilleD/SVAMP"])
+
+    def test_numeric_import_requires_a_number_or_explicit_final_answer(self):
+        self.assertEqual(builder.source_number("The cost was 20 + 5.\n#### 25"), 25)
+        self.assertEqual(builder.source_number("1,250.5"), 1250.5)
+        self.assertIsNone(builder.source_number("The cost was 20 + 5."))
+
+    def test_import_mapping_does_not_repeat_already_joined_text(self):
+        body = "Two books cost 6 dollars."
+        question = "What does one book cost?"
+        data = {"body": body, "question": question, "combined": f"{body} {question}"}
+        columns = [{"name": "problem", "sources": ["data.body", "data.combined", "data.question"],
+                    "operation": "join_text"}]
+        self.assertEqual(builder.apply_columns(data, columns), {"problem": data["combined"]})
+
+    def test_numeric_claim_must_appear_in_its_cited_quote(self):
+        source = builder.Source("https://example.com/annual-report", "Annual report")
+        quote = "The wind farm capacity reported for the year was 250 MW."
+        row = {"entity": "Test wind farm", "observations": [
+            {"year": 0, "evidence_id": "p1", "quote": quote,
+             "fields": [{"name": "capacity_mw", "value": 350}]}
+        ]}
+        rows, rejected = builder.validate([row], {"p1": (source, quote + " A separate project reported 350 MW.")},
+                                          [], 1, lambda *a, **k: None, seen=set(), offset=0)
+        self.assertEqual((rows, rejected), ([], 1))
+
     def test_snapshot_exports_and_followup_without_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(builder, "OUTPUTS", Path(tmp)), patch.object(
             builder, "credential", side_effect=AssertionError("Local recipe requested a credential")
