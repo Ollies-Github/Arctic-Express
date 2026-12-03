@@ -35,6 +35,24 @@ const spec = {
     sources: ["PhysioNet release", "SCP statement dictionary"],
     prompt: "Find ECG waveforms with atrial fibrillation labels.",
   },
+  county: {
+    name: "Air quality & asthma",
+    title: "Alabama counties",
+    type: "Environment and public health",
+    release: "2022 · CDC PLACES 2024 release",
+    unit: "matching counties",
+    cols: [
+      "County FIPS",
+      "County",
+      "Adult asthma (%)",
+      "Median AQI",
+      "Days with AQI",
+    ],
+    why: "Each county pairs EPA’s median AQI with CDC’s modeled crude adult asthma prevalence for 2022. These county estimates cannot identify individual exposure or explain a diagnosis.",
+    sources: ["EPA county summaries · ZIP", "CDC PLACES county estimates"],
+    prompt:
+      "Combine Alabama county air quality with adult asthma prevalence in 2022.",
+  },
   coast: {
     name: "Coastal water levels",
     title: "The Battery",
@@ -116,7 +134,8 @@ function reset() {
   $("watchresult").replaceChildren();
   $("watchrelease").checked = false;
   for (const id of ["month", "version"]) $(id).value = "";
-  for (const id of ["paired", "independent", "over15"]) $(id).checked = false;
+  for (const id of ["paired", "independent", "over15", "completeyear"])
+    $(id).checked = false;
   unresolved = [];
   joined = null;
   $("csv").value = "";
@@ -216,6 +235,7 @@ function drawPreview() {
     diag.className = "diagram";
     const info = {
       retina: ["Segmentation ↔ Grade", "3 byte-identical image pairs"],
+      county: ["EPA × CDC", "County and year"],
       ecg: ["Waveform ↔ Label", "152 recordings · 130 people"],
       wind: ["5 turbines → 1 plant", "5 × 6 MW = 30 MW"],
     }[topic];
@@ -229,6 +249,7 @@ function render() {
   $("modality").textContent = s.type.toUpperCase();
   $("release").textContent = s.release;
   $("versions").hidden = topic !== "mri";
+  $("countyfilter").hidden = topic !== "county";
   $("railfilter").hidden = topic !== "rail";
   $("monthlabel").textContent =
     topic === "rail" ? "Observed arrival month (UTC)" : "Acquisition month";
@@ -279,6 +300,11 @@ function render() {
   if ($("version").value && key === "mri")
     found = found.filter((r) => r.value === $("version").value);
 
+  if (key === "county" && $("completeyear").checked) {
+    found = found.filter((r) => r.days_with_aqi === 365);
+    reason += " Only counties with an AQI for every day of 2022 qualify.";
+  }
+
   if (key === "rail" && $("over15").checked)
     found = found.filter((row) => row.delay_seconds > 900);
 
@@ -315,6 +341,10 @@ function render() {
           (found.length === 1 ? " match uses" : " matches use") +
           " acquisition dates supplied by your CSV. The publisher does not verify those dates.",
       );
+    else if (!found.length && key === "county")
+      gaps.push(
+        "Both publishers report annual county measures. A month-specific comparison needs monthly source data.",
+      );
     else if (!found.length)
       gaps.push(
         "The selected source records lack verified acquisition dates for " +
@@ -341,6 +371,9 @@ function render() {
     mri: "One row per participant in the first Achieva session.",
     retina:
       "Exact file identity is the join key. All three are training-set matches.",
+    county:
+      "Exact state, county name and year connect the two files. County FIPS comes from CDC. Counties without an EPA annual record are excluded.",
+    rail: "Each departure links to one observed commercial arrival at Rovaniemi.",
     coast:
       "One station, UTC timestamp and vertical datum per row. The sample covers one day.",
     wind: "Each record is a turbine. Plant capacity is counted once.",
@@ -367,6 +400,7 @@ function render() {
       r.id,
       r.anchor,
       r.value,
+      ...(key === "county" ? [r.median_aqi, r.days_with_aqi] : []),
       ...(joined ? [r.additional] : []),
     ])
       tr.append(element("td", v));
@@ -397,7 +431,7 @@ function render() {
   }
   if (!found.length) {
     const td = element("td", "No verified matches under these requirements.");
-    td.colSpan = joined ? 5 : 4;
+    td.colSpan = header.children.length;
     const tr = element("tr");
     tr.append(td);
     out.append(tr);
@@ -456,6 +490,9 @@ function report() {
       topic === "mri" ? catalog.releases[$("snapshot").value].source : null,
     requirements: {
       month: $("month").value,
+      ...(topic === "county"
+        ? { full_aqi_year: $("completeyear").checked }
+        : {}),
       ...(topic === "rail"
         ? {
             delay_over_seconds: $("over15").checked ? 900 : null,
@@ -600,6 +637,7 @@ function finishTurn(entry, question, f, local) {
     spec[topic].name,
     f.version ? "software " + f.version : "",
     f.month || "",
+    f.full_aqi_year ? "365 days with AQI" : "",
     f.over_15_minutes ? "over 15 minutes late" : "",
     f.paired ? "paired participants" : "",
     f.independent ? "independent cohort" : "",
@@ -637,7 +675,11 @@ function finishTurn(entry, question, f, local) {
             row.anchor +
             " · " +
             row.value +
-            (topic === "rail" ? " min" : ""),
+            (topic === "rail"
+              ? " min"
+              : topic === "county"
+                ? "% adult asthma · median AQI " + row.median_aqi
+                : ""),
         ),
       );
       matches.append(rowLine);
@@ -757,6 +799,7 @@ async function init() {
     "independent",
     "paired",
     "over15",
+    "completeyear",
     "leftkey",
   ])
     $(id).onchange = () => {
@@ -967,6 +1010,7 @@ async function init() {
         $("month").value = f.month || "";
         $("version").value = k === "mri" ? f.version || "" : "";
         $("paired").checked = k === "mri" && !!f.paired;
+        $("completeyear").checked = k === "county" && !!f.full_aqi_year;
         $("over15").checked = k === "rail" && !!f.over_15_minutes;
         $("independent").checked = !!f.independent;
         unresolved = f.unresolved || [];
@@ -1022,8 +1066,9 @@ async function init() {
     }
   };
   refreshUsage();
-  selectTopic(location.hash === "#rail" ? "rail" : "mri");
-  if (location.hash === "#rail") $("cohorts").scrollIntoView();
+  const initial = location.hash.slice(1);
+  selectTopic(Object.hasOwn(spec, initial) ? initial : "mri");
+  if (Object.hasOwn(spec, initial)) $("cohorts").scrollIntoView();
   else $("brief").value = "";
   const token = new URLSearchParams(location.search).get("report");
   if (token) {

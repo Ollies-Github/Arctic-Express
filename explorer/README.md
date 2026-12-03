@@ -36,3 +36,9 @@ The rail collection covers 31 train 265 departure dates in December 2025. Each R
 ## Verify one join
 
 In the MRI or rail results table, click **Check join** on a row. Atlas asks Keenable for both publisher files, reads their structured fields and compares the selected record. The receipt includes the fields used, the source links, the UTC check time, and whether they matched. Missing or unreadable files leave the record pending confirmation. The exported manifest can include this sample receipt. For these collections, a generated coverage report also rechecks its first selected record independently. The cohort count still comes from the full local manifest.
+
+## Combine public-health and environmental data
+
+Open [Alabama counties](http://127.0.0.1:8731/#county). Ask “Combine Alabama county air quality with adult asthma prevalence in 2022.” It joins EPA annual county AQI to the 2024 CDC PLACES release, using the estimate’s 2022 observation year. Match exact state and county names and year, keep the CDC FIPS as text, and select crude prevalence. The two sources cover 15 overlapping counties out of 67 CDC estimates. Check **All 365 days with AQI** to see Jefferson, Madison and Morgan. The export includes observation days, median AQI, prevalence, confidence limits, year and both sources. These county aggregates describe geographic patterns. Individual exposure and causal effects require different data.
+
+Run `python3 explorer/prepare_counties.py` to rebuild from the [EPA annual file](https://aqs.epa.gov/aqsweb/airdata/annual_aqi_by_county_2022.zip) and [CDC county estimates](https://data.cdc.gov/resource/fu4u-a9bh.json?stateabbr=AL&year=2022&measureid=CASTHMA&datavaluetypeid=CrdPrv). The loader stops on missing or ambiguous keys in the EPA selection.

@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+from prepare_counties import QUERY as COUNTY_SOURCE
 from release_watch import compare as compare_release
 from record_evidence import SUPPORTED as RECORD_CHECKS, check_record
 
@@ -34,6 +35,10 @@ TOPICS = {
     "rail": (
         "Fintraffic historical train timetables observed arrivals station directory",
         "digitraffic.fi",
+    ),
+    "county": (
+        "CDC PLACES 2024 Alabama county adult current asthma 2022 crude prevalence",
+        "data.cdc.gov",
     ),
     "coast": (
         "NOAA water levels The Battery New York station 8518750",
@@ -86,6 +91,7 @@ def evidence(topic, release=None):
     ]
     pinned = {
         "rail": "https://www.digitraffic.fi/en/railway-traffic/",
+        "county": COUNTY_SOURCE,
         "coast": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750",
         "mri": "https://openneuro.org/datasets/ds004712/versions/2.0.1",
         "retina": "https://idrid.grand-challenge.org/Data/",
@@ -226,6 +232,10 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
                 "description": "YYYY-MM acquisition month, or empty",
             },
             "version": {"type": "string", "enum": ["", "5.3.0.3", "5.6.1.1"]},
+            "full_aqi_year": {
+                "type": "boolean",
+                "description": "County collection only. Require an EPA AQI value for every day in 2022.",
+            },
             "over_15_minutes": {
                 "type": "boolean",
                 "description": "Rail only: strictly more than 15 minutes late.",
@@ -247,6 +257,7 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
             "month",
             "version",
             "over_15_minutes",
+            "full_aqi_year",
             "paired",
             "independent",
             "unresolved",
@@ -261,6 +272,9 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
         "Translate the buyer brief into filters. Supported joins are MRI structural T1 to scanner versions, "
         "The MRI collection IS ON-Harmony: first-session structural T1 (T1w) brain scans from the Philips Achieva 3T, already joined to the scanner software table. "
         "These names express supported attributes. For an ON-Harmony T1 brain MRI joined to its scanner version table on 5.6.1.1 return topics=[mri], version=5.6.1.1 and unresolved=[]. "
+        "The county collection joins Alabama EPA annual median AQI and days with AQI to CDC PLACES crude adult asthma prevalence by exact state, county and year 2022. "
+        "These are county aggregates. For Alabama counties in 2022 leave month empty. Use full_aqi_year only to require all 365 days with AQI. "
+        "Mark other regions, single named counties, age-adjusted estimates, individual exposure and causal claims unresolved. "
         "The rail collection covers train 265 departing in December 2025, Rovaniemi commercial arrivals joined to the station directory; the observed arrival may be on the next UTC day. "
         "For that fixed departure period leave month empty. Use month only for requests explicitly restricting the month of observed arrivals. Set over_15_minutes for strictly more than 15 minutes late. Preserve other delay thresholds in unresolved. Other supported joins are "
         "IDRiD diabetic retinopathy (DR) photographs to their DR severity grades and segmentation task images, ECG AFIB labels to fold 10 waveforms, turbines to plant registry, and June 1 2022 observed water levels at The Battery to six-minute tide predictions. "
