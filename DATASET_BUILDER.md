@@ -17,7 +17,10 @@ if a key is absent.
 python3 app.py
 ```
 
-Open [Dataset Builder](http://127.0.0.1:8765) and run one of the example briefs.
+Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row and
+provider limits. The build opens a trace where seven numbered stages form a
+binary search tree. Select a stage to inspect its recorded events. The Dataset
+view shows the preview table, source references, manifest, and export controls.
 Each successful build writes `dataset.jsonl` and `manifest.json` under a new
 directory in `outputs/`. The row target can be up to 100,000. Large builds
 search and generate in batches, write rows to disk as they pass validation,
@@ -29,6 +32,12 @@ alongside JSONL labels and a manifest. The worker combines reusable photographs
 from Wikimedia Commons and Openverse and Claude checks the pixels for the
 requested classes. Each image record includes its source, license, creator,
 dimensions, and SHA-256 hash.
+
+Creem unlocks the full export after payment verification. Configure a one-time
+USD test product using `CREEM_TEST_API_KEY` and `CREEM_TEST_PRODUCT_ID`. The subtotal
+starts at $1.00, adds $0.10 per 10,000 recorded Claude input and output tokens
+and $0.25 per MiB of the downloadable file, then rounds up to the nearest cent.
+Creem calculates tax at checkout.
 
 The same build runs from the terminal.
 
