@@ -25,3 +25,5 @@ Run `node --test tests/dataset-builder.mjs` to verify dates, missing and ambiguo
 ## Retinal previews and Codex
 
 The retinal viewer uses lossless 128 × 128 previews from the publisher’s RetinaMNIST archive. The viewer preserves the original split, image index and grade. Open the private Site’s [integration page](https://arctic-dataset-lab.arnz.chatgpt.site/integrations) to copy the skill and connect the installed Site plugin. The MCP can find sources, check time coverage and page through deterministic joins. Derive’s Python workflow runs separately.
+
+[See how a request reaches the MCP tools and edition builder](docs/mcp-architecture.md).

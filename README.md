@@ -2,6 +2,8 @@
 
 A conversational workspace for building and inspecting research datasets. Ask for a cohort, refine the requirements in a follow-up, and inspect the records that survive the join. A real MRI volume viewer, matched record tables and versioned manifests sit alongside the chat.
 
+[MCP architecture diagram and tool guide](dataset-lab/docs/mcp-architecture.md)
+
 ## Run locally
 
 With Python 3.11 or newer, run `python3 explorer/server.py` from the repository root and open [Dataset Atlas](http://127.0.0.1:8731/#chat). No frontend build is required. Saved collections and local CSV joins work offline.
