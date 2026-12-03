@@ -316,6 +316,7 @@ function render() {
   $("release").textContent = s.release;
   $("versions").hidden = topic !== "mri";
   $("stimulusfilter").hidden = topic !== "fmri";
+  $("face-download").hidden = topic !== "fmri";
   $("licensefilter").hidden = topic !== "retina";
   $("countyfilter").hidden = topic !== "county";
   $("railfilter").hidden = topic !== "rail";
