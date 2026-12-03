@@ -1,0 +1,208 @@
+.integrationWorkbench {
+  --workbench-line: #f0fff12b;
+  --workbench-muted: #beccc3;
+  min-width: 0;
+  padding: clamp(14px, 2.3vw, 23px);
+  border: 1px solid #26473c;
+  border-radius: 17px;
+  background: #102b24;
+  color: #f9f6ec;
+}
+
+.workbenchHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+}
+
+.workbenchHeader > p,
+.workbenchPromptHeader > span,
+.workbenchCopyStatus,
+.workbenchResultHeading > span,
+.workbenchScans figcaption {
+  color: var(--workbench-muted);
+  font: 520 0.72rem/1.35 var(--mono);
+}
+
+.workbenchChoices {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--workbench-line);
+  border-radius: 9px;
+}
+
+.workbenchChoices button {
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.77rem;
+}
+
+.workbenchChoices button:hover:enabled {
+  border-color: var(--workbench-line);
+  background: #29473d;
+}
+
+.workbenchChoices button[aria-pressed="true"],
+.workbenchChoices button[aria-pressed="true"]:hover:enabled {
+  border-color: #ffcbaf;
+  background: #ffcbaf;
+  color: #252d26;
+}
+
+.workbenchChoices button:focus-visible,
+.workbenchDetail:focus-visible {
+  outline-color: #ffcbaf;
+}
+
+.workbenchPrompt {
+  min-height: 92px;
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  margin-block: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--workbench-line);
+  border-radius: 8px;
+  background: #ffffff06;
+}
+
+.workbenchPromptHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+}
+.workbenchPromptHeader button {
+  min-height: 32px;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  color: #ffcbaf;
+  font-size: 0.73rem;
+}
+.workbenchPromptHeader button:hover:enabled {
+  background: #29473d;
+}
+.workbenchPromptHeader button:focus-visible {
+  outline-color: #ffcbaf;
+}
+.workbenchCopyStatus:empty {
+  display: none;
+}
+
+.workbenchPrompt p {
+  color: #f8f6ec;
+  font-size: clamp(0.82rem, 1.15vw, 0.97rem);
+  line-height: 1.44;
+}
+
+.workbenchResult {
+  --scan-height: clamp(98px, 23vw, 145px);
+  display: grid;
+  grid-template-rows: auto minmax(calc(var(--scan-height) + 1.4rem), auto) auto;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+  min-height: calc(var(--scan-height) + 5.2rem);
+}
+
+.workbenchResultHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.workbenchResultHeading h2 {
+  font-size: 1.15rem;
+  letter-spacing: -0.035em;
+}
+
+.workbenchScans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.workbenchScans figure {
+  min-width: 0;
+}
+
+.workbenchScans img {
+  display: block;
+  width: 100%;
+  height: var(--scan-height);
+  object-fit: contain;
+  border: 1px solid var(--workbench-line);
+  border-radius: 7px;
+  background: #020d09;
+}
+
+.workbenchScans figcaption {
+  padding: 4px 1px 0;
+}
+
+.workbenchTable {
+  width: 100%;
+  align-self: start;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border-block: 1px solid var(--workbench-line);
+  color: inherit;
+  font-size: 0.82rem;
+}
+
+.workbenchTable th,
+.workbenchTable td {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--workbench-line);
+  text-align: right;
+}
+
+.workbenchTable th:first-child {
+  text-align: left;
+}
+
+.workbenchTable thead th {
+  background: transparent;
+  color: var(--workbench-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.workbenchTable tbody th {
+  background: transparent;
+  color: inherit;
+}
+
+.workbenchTable tbody td {
+  font-family: var(--mono);
+}
+
+.workbenchDetail {
+  justify-self: start;
+  width: fit-content;
+  color: #ffcbaf;
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+
+@media (max-width: 420px) {
+  .workbenchHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .workbenchChoices button {
+    min-height: 39px;
+  }
+}

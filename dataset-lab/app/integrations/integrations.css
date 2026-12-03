@@ -1,83 +1,298 @@
-.integrationIntro {
-  padding: clamp(29px, 5vw, 63px) 0 25px;
-}
-.integrationIntro p {
-  max-width: 68ch;
-  margin-top: 12px;
-}
-.integrationGrid {
+.integrationHero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.65fr);
-  align-items: start;
-  gap: clamp(15px, 3vw, 34px);
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 65px);
+  margin-top: clamp(15px, 2.4vw, 32px);
+  padding: clamp(22px, 4.2vw, 62px);
+  border: 1px solid #c6c6b7;
+  border-radius: 15px;
+  background: #e9e9dc;
 }
-.integrationTools,
-.integrationSkill {
-  border: 1px solid #c1ccbe;
-  border-radius: 12px;
-  background: var(--surface);
-  padding: clamp(14px, 2vw, 25px);
+
+.integrationIntro,
+.integrationExample {
+  position: relative;
   min-width: 0;
+  z-index: 1;
 }
-.integrationTools dl > div {
-  padding: 12px 0;
+
+.integrationIntro .eyebrow {
+  color: #355749;
+  letter-spacing: 0.085em;
 }
-.integrationTools dl > div + div {
-  border-top: 1px solid #d5ded2;
+
+.integrationIntro h1 {
+  margin: 15px 0;
+  font-size: clamp(2.8rem, 5.35vw, 5.65rem);
+  line-height: 0.99;
+  font-weight: 580;
+  letter-spacing: -0.07em;
+  text-wrap: initial;
 }
-.integrationTools dt {
-  font-weight: 650;
+
+.integrationDeck {
+  max-width: 36ch;
+  color: #30493d;
+  font-size: clamp(1.02rem, 1.53vw, 1.22rem);
+  line-height: 1.5;
 }
-.integrationTools dd {
-  margin: 3px 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
+
+.integrationSkillActions {
+  margin-top: 21px;
+  scroll-margin-top: 26px;
 }
-.integrationSkillHead,
-.integrationSkillHead > div {
+
+.integrationSkillButtons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px 14px;
+  gap: 8px 14px;
+}
+
+.integrationCopy,
+.integrationDownload {
+  display: inline-flex;
+  min-height: 46px;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 7px;
+  font-size: 0.92rem;
+  font-weight: 660;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.integrationCopyGlyph {
+  position: relative;
+  width: 13px;
+  height: 14px;
+  margin-right: 1px;
+}
+
+.integrationCopyGlyph::before,
+.integrationCopyGlyph::after {
+  position: absolute;
+  width: 8px;
+  height: 9px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  content: "";
+}
+
+.integrationCopyGlyph::before {
+  top: 0;
+  left: 0;
+  opacity: 0.62;
+}
+.integrationCopyGlyph::after {
+  top: 3px;
+  left: 3px;
+  background: var(--forest);
+}
+
+.integrationDownload {
+  border: 1px solid #8e9c8b;
+  background: #f7f6ec;
+  color: #1d4335;
+}
+.integrationDownload:hover {
+  border-color: #3e6152;
+  background: #e4ecdf;
+}
+.integrationDownload span,
+.integrationSetupJump span {
+  font-size: 1.1em;
+}
+
+.integrationCopyNotice {
+  min-height: 1.25rem;
+  margin: 6px 0 2px;
+  color: #254c39;
+  font-size: 0.82rem;
+}
+
+.integrationSetupJump {
+  color: #234537;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.integrationExample {
+  scroll-margin-top: 20px;
+}
+
+.integrationSetup {
+  max-width: 1130px;
+  padding: clamp(29px, 3.8vw, 50px) 0 0;
+  margin: 0 auto;
+  scroll-margin-top: 12px;
+}
+
+.integrationSectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 7px 20px;
+  margin-bottom: 20px;
 }
-.integrationSkillHead a {
-  padding-block: 8px;
+
+.integrationSectionHeader p {
   font-size: 0.88rem;
-  font-weight: 620;
 }
-.integrationSkill h2 {
-  font-size: clamp(1.3rem, 2vw, 1.7rem);
+
+.integrationInstructions {
+  counter-reset: integration-step;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+  margin: 0 0 20px;
+  list-style: none;
+  border: 1px solid #c7d0c3;
+  border-radius: 11px;
+  background: #fcfcf5;
 }
-.integrationSkill p {
-  margin: 8px 0;
+
+.integrationInstructions li {
+  position: relative;
+  counter-increment: integration-step;
+  min-width: 0;
+  padding: 20px 19px 21px 55px;
+}
+
+.integrationInstructions li + li {
+  border-left: 1px solid #d5ddd1;
+}
+
+.integrationInstructions li::before {
+  position: absolute;
+  top: 19px;
+  left: 18px;
+  color: #335948;
+  background: #e1eadc;
+  border-radius: 4px;
+  padding: 5px 8px;
+  font: 550 0.82rem/1.35 var(--mono);
+  content: counter(integration-step);
+}
+
+.integrationInstructions h3 {
+  margin: 0 0 7px;
+  letter-spacing: -0.02em;
+  font-size: 1.04rem;
+}
+
+.integrationInstructions p {
   font-size: 0.9rem;
 }
-.integrationSkill pre {
-  margin: 12px 0 0;
-  padding: 16px;
-  max-height: 390px;
+
+.integrationDisclosure {
+  border-top: 1px solid #c7d0c3;
+  padding: 2px 0;
+}
+.integrationDisclosure:last-child {
+  border-bottom: 1px solid #c7d0c3;
+}
+.integrationDisclosure > summary {
+  width: 100%;
+  padding: 11px 7px;
+  color: #294d3f;
+  font-size: 0.92rem;
+  font-weight: 620;
+}
+.integrationDisclosure > summary:hover {
+  background: #e8eee4;
+  border-radius: 4px;
+}
+.integrationDisclosure pre {
+  margin: 3px 4px 14px;
+  padding: 15px;
+  max-height: 360px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border-radius: 8px;
+  border-radius: 7px;
   background: #122a22;
   color: #e6f4ea;
-  font: 0.78rem/1.65 var(--mono);
+  font: 0.8rem/1.6 var(--mono);
 }
-@media (max-width: 800px) {
-  .integrationGrid {
-    grid-template-columns: 1fr;
-  }
+
+.integrationToolList {
+  margin: 0 8px 12px;
+}
+.integrationToolList > div {
+  padding: 6px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 175px) minmax(0, 1fr);
+  column-gap: 12px;
+}
+.integrationToolList dt {
+  color: #294d3f;
+  overflow-wrap: anywhere;
+}
+.integrationToolList dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 .integrationEndpoint {
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 0.82rem;
+  margin: 0 8px 12px;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
 }
-.integrationEndpoint code {
-  background: #e7eee2;
-  padding: 3px 6px;
-  border-radius: 4px;
-  color: #224737;
+
+@media (max-width: 960px) {
+  .integrationHero {
+    gap: 23px;
+    padding: 25px;
+  }
+  .integrationTitleBreak {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .integrationHero {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .integrationIntro h1 {
+    font-size: clamp(2.75rem, 9.2vw, 4.5rem);
+    max-width: 14ch;
+  }
+  .integrationSkillActions {
+    margin-top: 16px;
+  }
+  .integrationInstructions {
+    grid-template-columns: 1fr;
+  }
+  .integrationInstructions li + li {
+    border-top: 1px solid #d5ddd1;
+    border-left: 0;
+  }
+}
+@media (max-width: 470px) {
+  .integrationHero {
+    padding: 16px;
+    border-radius: 11px;
+  }
+  .integrationIntro h1 {
+    margin-block: 12px;
+  }
+  .integrationCopy,
+  .integrationDownload {
+    font-size: 0.84rem;
+    padding-inline: 9px;
+  }
+  .integrationSkillButtons {
+    gap: 6px;
+  }
+  .integrationToolList > div {
+    grid-template-columns: 1fr;
+  }
 }

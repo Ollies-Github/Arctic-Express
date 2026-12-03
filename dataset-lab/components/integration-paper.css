@@ -1,0 +1,23 @@
+.integrationPaper {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(123deg, #17332606 0 1px, transparent 1px 5px),
+    radial-gradient(ellipse at 18% 110%, #e8cfb4, transparent 61%),
+    radial-gradient(ellipse at 87% 90%, #d2dccb, transparent 70%),
+    #f6f2e6;
+}
+
+.integrationPaper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+
+.integrationPaper canvas[data-ready="true"] {
+  visibility: visible;
+}
