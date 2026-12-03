@@ -284,33 +284,45 @@ def run_orchestrator(
     ]
 
     def handle_set_plan(inp: dict) -> dict:
-        columns = inp.get("columns") or []
+        raw_columns = inp.get("columns") or []
+        if isinstance(raw_columns, str):
+            try:
+                raw_columns = json.loads(raw_columns)
+            except ValueError:
+                raw_columns = [s.strip() for s in raw_columns.split(",") if s.strip()]
+        if not isinstance(raw_columns, list):
+            raw_columns = []
+        norm_columns = []
+        for c in raw_columns[:16]:
+            if isinstance(c, dict):
+                name = model_compiler.slugify(str(c.get("name") or "")) or str(c.get("name") or "field")
+                norm_columns.append({
+                    "name": name,
+                    "kind": str(c.get("kind") or "text"),
+                    "unit": str(c.get("unit") or ""),
+                    "description": str(c.get("description") or ""),
+                })
+            elif isinstance(c, str) and c.strip():
+                name = model_compiler.slugify(c) or c.strip()
+                norm_columns.append({"name": name, "kind": "text", "unit": "", "description": ""})
         plan_obj = {
-            "task_type": inp.get("task_type") or "structured",
-            "target_variable": inp.get("goal") or brief[:120],
+            "task_type": str(inp.get("task_type") or "structured"),
+            "target_variable": str(inp.get("goal") or brief[:120]),
             "input_signal": "",
             "include_images": bool(inp.get("include_images")),
             "needs_bridge_join": bool(inp.get("needs_bridge_join")),
-            "reasoning": inp.get("reasoning") or "",
+            "reasoning": str(inp.get("reasoning") or ""),
             "join_strategy": {
-                "bridge_field": inp.get("bridge_field") or "",
+                "bridge_field": str(inp.get("bridge_field") or ""),
                 "match_mode": "orchestrated" if inp.get("needs_bridge_join") else "none",
             },
             "tables": [
                 {
                     "id": "primary",
-                    "name": inp.get("goal") or "Compiled dataset schema",
+                    "name": str(inp.get("goal") or "Compiled dataset schema"),
                     "role": "direct_records",
-                    "entity_field": columns[0]["name"] if columns else "entity",
-                    "fields": [
-                        {
-                            "name": model_compiler.slugify(c.get("name", "")) or c.get("name", "field"),
-                            "kind": c.get("kind", "text"),
-                            "unit": c.get("unit", ""),
-                            "description": c.get("description", ""),
-                        }
-                        for c in columns[:16]
-                    ],
+                    "entity_field": norm_columns[0]["name"] if norm_columns else "entity",
+                    "fields": norm_columns,
                 }
             ],
         }
@@ -446,14 +458,39 @@ def run_orchestrator(
 
     def handle_commit_rows(inp: dict) -> dict:
         batch = inp.get("rows") or []
+        if isinstance(batch, str):
+            try:
+                batch = json.loads(batch)
+            except ValueError:
+                batch = []
+        if not isinstance(batch, list):
+            batch = []
         accepted_now = 0
         issues = []
         for idx, item in enumerate(batch):
             if len(state["rows"]) >= target_rows:
                 break
+            if not isinstance(item, dict):
+                state["rejected"] += 1
+                issues.append(f"Row {idx}: expected an object.")
+                emit("row_rejected", reason="Malformed row object.")
+                continue
             label = model_compiler.normalize_text(str(item.get("label") or ""))
             raw_data = item.get("data")
+            if isinstance(raw_data, str):
+                try:
+                    raw_data = json.loads(raw_data)
+                except ValueError:
+                    raw_data = None
             citations = item.get("citations") or []
+            if isinstance(citations, str):
+                try:
+                    citations = json.loads(citations)
+                except ValueError:
+                    citations = []
+            if not isinstance(citations, list):
+                citations = []
+            citations = [c for c in citations if isinstance(c, dict)]
             photo_id = item.get("photo_id")
             has_valid_photo = bool(photo_id and photo_id in photo_store)
 
