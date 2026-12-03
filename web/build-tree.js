@@ -72,22 +72,24 @@ export function evidenceLink(url, name) {
   return element('span', name || 'Source unavailable');
 }
 
-export function createBuildTree({container, heading, description, count, log, size}) {
+export function createBuildTree({container, heading, resetFilter, log, size, plan}) {
   const nodes = new Map();
   const events = new Map();
+  const timeline = [];
   let selected = null;
   let active = null;
   let mode = 'ready';
-  let manual = false;
   let topology = null;
   let layoutFrame = null;
   let linkFrame = null;
   let linkMotionEnd = 0;
+  let activityFrame = null;
   const links = element('canvas', '', 'bst-links');
   links.setAttribute('aria-hidden', 'true');
   const ink = links.getContext('2d');
   const root = element('ol', '', 'bst-root');
   container.append(links, root);
+  resetFilter.addEventListener('click', () => select(null));
 
   function drawLinks() {
     linkFrame = null;
@@ -151,13 +153,7 @@ export function createBuildTree({container, heading, description, count, log, si
     glyph.dataset.shape = stage.shape;
     glyph.setAttribute('aria-hidden', 'true');
     button.append(glyph, element('span', stage.name, 'node-label'));
-    button.addEventListener('click', event => {
-      manual = true;
-      select(stage.id);
-      if (event.detail > 0 && window.matchMedia('(max-width: 820px)').matches) {
-        heading.scrollIntoView({block: 'nearest'});
-      }
-    });
+    button.addEventListener('click', () => select(selected === stage.id ? null : stage.id));
     const node = {button, glyph};
     nodes.set(stage.id, node);
     return node;
@@ -234,7 +230,7 @@ export function createBuildTree({container, heading, description, count, log, si
   }
 
   function refreshNodes() {
-    const key = stages.find(stage => stage.id === selected)?.key;
+    const key = stageById.get(selected || active)?.key;
     const path = new Set();
     for (let cursor = topology; key && cursor; cursor = key < cursor.stage.key ? cursor.left : cursor.right) {
       path.add(cursor.stage.id);
@@ -251,8 +247,10 @@ export function createBuildTree({container, heading, description, count, log, si
     scheduleLinks();
   }
 
-  function describe(entry) {
+  function describe(entry, showStage = false) {
     const item = element('li', '', 'stage-event');
+    const stage = stageById.get(entry.phase);
+    if (showStage && stage) item.append(element('span', stage.name, 'activity-stage'));
     item.append(entry.link ? evidenceLink(entry.link, entry.title) : element('strong', entry.title));
     if (entry.detail) item.append(element('p', entry.detail));
     if (entry.children?.length) {
@@ -263,25 +261,31 @@ export function createBuildTree({container, heading, description, count, log, si
     return item;
   }
 
-  function refreshInspector() {
-    const stage = stages.find(entry => entry.id === selected);
-    const visible = events.get(selected) || [];
-    heading.textContent = stage?.name || 'Activity';
-    description.textContent = stage?.description || 'Inspect sources and decisions as the build runs.';
-    count.textContent = visible.length ? `${visible.length.toLocaleString()} ${visible.length === 1 ? 'event' : 'events'}` : '';
+  function refreshActivity() {
+    if (activityFrame !== null) cancelAnimationFrame(activityFrame);
+    activityFrame = null;
+    const stage = stageById.get(selected);
+    const visible = stage ? events.get(stage.id) : timeline;
+    heading.textContent = stage ? `${stage.name} activity` : 'Activity';
+    resetFilter.hidden = !stage;
     log.replaceChildren();
     if (!visible.length) {
       log.append(element('li', 'No events recorded yet.', 'empty-log'));
       return;
     }
-    for (const entry of visible.slice(-80)) log.append(describe(entry));
-    if (visible.length > 80) log.prepend(element('li', 'Showing the most recent 80 events.', 'empty-log'));
+    for (const entry of visible.slice(-80).reverse()) log.append(describe(entry, !stage));
+    if (visible.length > 80) log.append(element('li', 'Showing the most recent 80 events.', 'empty-log'));
+  }
+
+  function setPlan(value) {
+    plan.textContent = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+    plan.parentElement.hidden = !plan.textContent;
   }
 
   function select(stageId) {
     selected = stageId;
     refreshNodes();
-    refreshInspector();
+    refreshActivity();
   }
 
   function normalize(entry) {
@@ -296,30 +300,38 @@ export function createBuildTree({container, heading, description, count, log, si
     if (first) events.set(entry.phase, []);
     const group = events.get(entry.phase);
     const same = entry.phase === 'payment' && group.findIndex(event => event.title === entry.title);
-    if (typeof same === 'number' && same >= 0) group[same] = entry;
-    else group.push(entry);
+    if (typeof same === 'number' && same >= 0) {
+      timeline[timeline.indexOf(group[same])] = entry;
+      group[same] = entry;
+    } else {
+      group.push(entry);
+      timeline.push(entry);
+    }
     if (follow && mode === 'running') active = entry.phase;
-    if (!selected || (follow && !manual && active)) selected = active || entry.phase;
     if (restoring) return;
     if (first) {
       if (mode === 'running') schedulePaint();
       else paint();
     }
     refreshNodes();
-    if (selected === entry.phase || (follow && !manual)) refreshInspector();
+    if ((!selected || selected === entry.phase) && activityFrame === null) {
+      activityFrame = requestAnimationFrame(refreshActivity);
+    }
   }
 
   paint();
-  refreshInspector();
+  refreshActivity();
 
   return {
     add,
+    setPlan,
     reset(nextMode = 'ready') {
       events.clear();
       nodes.clear();
+      timeline.length = 0;
       active = null;
-      manual = false;
       mode = nextMode;
+      setPlan();
       paint();
       select(null);
     },
@@ -332,7 +344,7 @@ export function createBuildTree({container, heading, description, count, log, si
       this.reset('complete');
       steps.forEach(entry => add(entry, false, true));
       paint();
-      select(events.has('compile') ? 'compile' : events.has('export') ? 'export' : selected);
+      refreshActivity();
     },
   };
 }

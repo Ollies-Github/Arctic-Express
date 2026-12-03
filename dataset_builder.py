@@ -1651,7 +1651,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             return b""
 
     def keenable_search_fn(query, *, objective="", cap=10, site=None, query_time=None, acquired_after=None):
-        emit("search", query=query)
+        emit("search", query=query, objective=objective, query_time=query_time)
         using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
         if using_key:
             keenable_spend.charge(SEARCH_PRICE)

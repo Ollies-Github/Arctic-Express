@@ -769,6 +769,8 @@ def run_orchestrator(
                 result = handle_create_monitor(inp)
             elif name == "commit_rows":
                 result = handle_commit_rows(inp)
+                if "accepted_now" in result:
+                    emit("validation_batch", accepted=result["accepted_now"], total=result["total_saved"])
             elif name == "finish_dataset":
                 state["summary"] = (inp.get("summary") or "").strip()
                 result = {"ok": True, "total_saved": len(state["rows"])}

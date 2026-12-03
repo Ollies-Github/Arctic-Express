@@ -17,8 +17,8 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const numbers = new Intl.NumberFormat('en-US');
 const estimatedUSD = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
 const tree = createBuildTree({
-  container: byId('build-tree'), heading: byId('inspector-heading'), description: byId('stage-description'),
-  count: byId('inspector-count'), log: byId('stage-events'), size: byId('tree-size'),
+  container: byId('build-tree'), heading: byId('activity-heading'), resetFilter: byId('all-activity'),
+  log: byId('stage-events'), size: byId('tree-size'), plan: byId('plan-summary-text'),
 });
 const shop = createDatasetShop({jsonRequest, formatPrice, formatBytes,
   renderRecords: (rows, container) => renderRecords(rows, null, container)});
@@ -136,21 +136,19 @@ function setMetric(id, value) {
   byId(id).textContent = Number.isFinite(value) ? numbers.format(value) : '—';
 }
 
-function renderMetrics({rows, rejected_rows, claude_usage, keenable_usage}) {
+function renderMetrics({rows, rejected_rows, keenable_usage}) {
   setMetric('metric-rows', rows);
   setMetric('metric-rejected', rejected_rows);
-  setMetric('metric-tokens', claude_usage ? (claude_usage.input_tokens || 0) + (claude_usage.output_tokens || 0) : null);
   setMetric('metric-pages', keenable_usage?.pages_requested);
 }
 
 function renderUsage(data) {
-  const {estimated_api_costs_usd: costs, claude_usage: tokens, keenable_usage: keen} = data;
+  const {estimated_api_costs_usd: costs, keenable_usage: keen} = data;
   const panel = byId('usage-panel');
   panel.hidden = !costs;
   if (!costs) return;
   const visible = [`Keenable estimate ${estimatedUSD.format(Number(costs.keenable))}`,
     `Claude estimate ${estimatedUSD.format(Number(costs.claude))}`];
-  if (tokens) visible.push(`${numbers.format(tokens.input_tokens)} input tokens, ${numbers.format(tokens.output_tokens)} output tokens`);
   if (keen) visible.push(`${numbers.format(keen.search_calls)} searches, ${numbers.format(keen.pages_requested)} pages requested`);
   byId('usage').textContent = visible.join(' · ');
 }
@@ -168,7 +166,7 @@ async function jsonRequest(path, body) {
 function attachDelivery(build, stage = 'quote') {
   const {checkout_quote: quote, creem_receipt: receipt} = build;
   if (quote) tree.add({phase: 'payment', title: 'Quote calculated', state: 'done',
-    detail: `${formatPrice(quote.amount, quote.currency)} before tax for ${numbers.format(quote.tokens)} Claude tokens and ${formatBytes(quote.bytes)}.`}, false);
+    detail: `${formatPrice(quote.amount, quote.currency)} before tax · ${formatBytes(quote.bytes)} export`}, false);
   if (stage === 'pending') tree.add({phase: 'payment', title: 'Checkout opened', state: 'pending',
     detail: 'Waiting for Creem to confirm payment.'}, false);
   if (build.unlocked && receipt) tree.add({phase: 'payment', title: 'Payment verified', state: 'done',
@@ -299,7 +297,7 @@ function renderExport(build) {
   checkoutButton.textContent = quote ? `Unlock for ${formatPrice(quote.amount, quote.currency)}` : 'Price unavailable';
   byId('export-summary').textContent = unlocked
     ? `Full ${zip ? 'ZIP' : 'JSONL'} export available.`
-    : quote ? `${numbers.format(quote.tokens)} Claude tokens · ${formatBytes(quote.bytes)} · Before tax` : 'Checkout needs a complete export.';
+    : quote ? `${formatBytes(quote.bytes)} export · Price before tax` : 'Checkout needs a complete export.';
   if (unlocked && receipt) showNotice('creem-banner',
     `Creem payment verified · ${formatPrice(receipt.amount, receipt.currency)}`, 'success');
   else showNotice('creem-banner', '');
@@ -314,6 +312,7 @@ function inspectBuild(build, {live = false} = {}) {
   byId('brief-context').textContent = `Follow-up to export ${build.id}.`;
   byId('brief-context').hidden = false;
   if (!live) tree.restore(build.workflow || []);
+  tree.setPlan(build.model_plan?.reasoning);
   if (!live && !build.workflow?.length) tree.add({phase: 'export', title: 'Saved export', state: 'done',
     detail: `${numbers.format(build.rows)} records. This export predates the recorded build trace.`}, false);
   attachDelivery(build);
@@ -372,8 +371,8 @@ async function openSession(session) {
   const build = session.build_id ? await jsonRequest(`/builds/${session.build_id}`) : null;
   resetWorkspace();
   history.replaceState({}, '', '/#brief');
-  activeSessionId = session.id;
-  logEntries = session.messages;
+  activeSessionId = session.id || null;
+  logEntries = session.messages || [];
   drawHistory();
   if (build) inspectBuild(build);
   else {
@@ -386,55 +385,101 @@ async function openSession(session) {
   showView(build ? 'dataset' : 'trace', {focus: true, changeAddress: 'replace'});
 }
 
-async function refreshSessions() {
+let libraryView = 'sessions';
+let libraryItems = [];
+let librarySessions = [];
+let libraryRequest = 0;
+const libraryFilter = byId('library-filter');
+
+function renderLibrary() {
   const list = byId('sessions-list');
   const message = byId('sessions-message');
+  const query = libraryFilter.value.trim().toLowerCase();
+  const items = libraryItems.filter(item =>
+    [item.title || item.brief, item.id, item.build_id, item.row_type].join(' ').toLowerCase().includes(query));
   list.replaceChildren();
-  message.textContent = 'Loading sessions…';
-  try {
-    const {sessions} = await jsonRequest('/sessions');
-    message.textContent = sessions.length ? '' : 'Sessions are saved when you start a build.';
-    for (const session of sessions) {
-      const item = element('li');
-      const open = element('button', null, 'session-open');
-      open.type = 'button';
-      open.append(element('strong', session.title), element('span', Number.isInteger(session.rows)
-        ? `${numbers.format(session.rows)} records · ${session.unlocked ? 'Unlocked' : 'Preview'}`
-        : session.status, 'muted'));
-      open.addEventListener('click', async () => {
-        open.disabled = true;
-        try {
-          await openSession(session);
-        } catch (error) {
-          message.textContent = error.message;
-          open.disabled = false;
-        }
-      });
+  message.textContent = items.length ? '' : query ? 'No matching results.' :
+    libraryView === 'sessions' ? 'Saved sessions appear here.' : 'Completed builds appear here.';
+  for (const record of items) {
+    const isSession = libraryView === 'sessions';
+    const title = record.title || record.brief || record.id;
+    const item = element('li');
+    const open = element('button', null, 'session-open');
+    open.type = 'button';
+    const meta = Number.isInteger(record.rows)
+      ? [`${numbers.format(record.rows)} records`, record.has_images ? 'ZIP' : null,
+        record.unlocked ? 'Unlocked' : 'Preview'].filter(Boolean).join(' · ')
+      : record.status;
+    open.append(element('strong', title), element('span', meta, 'muted'));
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      const session = isSession ? record : librarySessions.find(entry => entry.build_id === record.id) || {
+        build_id: record.id,
+        messages: [{role: 'request', text: title}],
+      };
+      try {
+        await openSession(session);
+      } catch (error) {
+        message.textContent = error.message;
+        open.disabled = false;
+      }
+    });
+    item.append(open);
+
+    if (isSession) {
       const remove = element('button', 'Delete', 'button secondary');
       remove.type = 'button';
-      remove.setAttribute('aria-label', `Delete session ${session.title}`);
+      remove.setAttribute('aria-label', `Delete session ${title}`);
       remove.addEventListener('click', async () => {
-        if (!window.confirm(`Delete the saved session “${session.title}”?`)) return;
+        if (!window.confirm(`Delete the saved session “${title}”?`)) return;
         try {
-          const response = await fetch(`/sessions/${session.id}`, {method: 'DELETE'});
+          const response = await fetch(`/sessions/${record.id}`, {method: 'DELETE'});
           if (!response.ok) throw new Error('Could not delete the saved session.');
-          if (activeSessionId === session.id) activeSessionId = null;
-          await refreshSessions();
+          if (activeSessionId === record.id) activeSessionId = null;
+          await refreshLibrary('sessions');
         } catch (error) {
           message.textContent = error.message;
         }
       });
-      item.append(open, remove);
-      list.append(item);
+      item.append(remove);
+    } else {
+      const extension = record.has_images ? 'zip' : 'jsonl';
+      const link = element('a', record.unlocked ? 'Download' : 'Sample', 'button secondary');
+      link.href = `/download/${record.id}/${record.unlocked ? 'dataset' : 'preview'}.${extension}`;
+      link.download = '';
+      item.append(link);
     }
-  } catch (error) {
-    message.textContent = error.message;
+    list.append(item);
   }
 }
 
+async function refreshLibrary(view) {
+  const request = ++libraryRequest;
+  libraryView = view;
+  libraryItems = [];
+  for (const button of sessionsDialog.querySelectorAll('[data-library]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.library === view));
+  }
+  byId('sessions-list').replaceChildren();
+  byId('sessions-message').textContent = 'Loading…';
+  try {
+    const data = await jsonRequest('/' + view);
+    if (request !== libraryRequest) return;
+    libraryItems = data[view];
+    if (view === 'sessions') librarySessions = libraryItems;
+    renderLibrary();
+  } catch (error) {
+    if (request === libraryRequest) byId('sessions-message').textContent = error.message;
+  }
+}
+
+libraryFilter.addEventListener('input', renderLibrary);
+for (const button of sessionsDialog.querySelectorAll('[data-library]')) {
+  button.addEventListener('click', () => refreshLibrary(button.dataset.library));
+}
 sessionsButton.addEventListener('click', () => {
   sessionsDialog.showModal();
-  refreshSessions();
+  refreshLibrary(libraryView);
 });
 
 async function completeCheckout(token, target) {
@@ -515,7 +560,7 @@ form.addEventListener('submit', async event => {
   const message = brief.value.trim();
   if (!message) return;
 
-  if (currentBuild && /^(?:what did (?:it|this|that|the build) cost|how many tokens (?:did (?:it|this|we) use|were used))\s*[?!.]*$/i.test(message)) {
+  if (currentBuild && /^what did (?:it|this|that|the build) cost\s*[?!.]*$/i.test(message)) {
     showView('trace', {focus: true, changeAddress: true});
     byId('usage-panel').open = true;
     return;
@@ -554,6 +599,7 @@ form.addEventListener('submit', async event => {
     if (!response.ok || !response.body) throw new Error('The dataset server could not start the build.');
     await readEvents(response, event => {
       if (event.event === 'workflow') tree.add(event.step);
+      if (event.event === 'model_plan') tree.setPlan(event.plan?.reasoning);
       if (event.event === 'row' || event.event === 'row_locked') accepted += 1;
       if (event.event === 'row_rejected') rejected += 1;
       if (event.event === 'usage') {

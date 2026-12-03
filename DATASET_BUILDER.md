@@ -18,12 +18,13 @@ python3 app.py
 ```
 
 Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row and
-provider limits. The build opens a trace where each stage joins a balanced
-binary search tree when its first event arrives. Select a node to inspect its
-recorded events. The Dataset view shows the preview, export controls, distinct
+provider limits. The workspace follows the build from Plan to Build to Dataset
+on one page. The build map adds stages as they run. Select a node to filter
+the tool activity beneath it. The Dataset section shows the preview, export controls, distinct
 source URLs seen, and nonblank lines parsed from unstructured source text.
 Repeated reads of the same text from a source count once. Structured rows and
 images contribute to source coverage only.
+Open Library to resume a saved session or view an earlier dataset.
 Each successful build writes `dataset.jsonl` and `manifest.json` under a new
 directory in `outputs/`. The row target can be up to 100,000. Large builds
 search and generate in batches, write rows to disk as they pass validation,

@@ -14,7 +14,7 @@
     <div class="topbar">
       <a class="brand" href="#brief"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
       <span class="environment" id="creem-mode" hidden></span>
-      <button id="sessions-toggle" class="button secondary" type="button" aria-haspopup="dialog">Saved sessions</button>
+      <button id="sessions-toggle" class="button secondary" type="button" aria-haspopup="dialog">Library</button>
       <button id="new-build" class="button secondary" type="button" hidden>New build</button>
     </div>
     <nav class="step-nav" aria-label="Dataset workflow">
@@ -27,9 +27,14 @@
 
   <dialog id="sessions-dialog" aria-labelledby="sessions-heading">
     <header>
-      <h2 id="sessions-heading">Saved sessions</h2>
+      <h2 id="sessions-heading">Library</h2>
       <form method="dialog"><button class="button secondary">Close</button></form>
     </header>
+    <div class="library-views" role="group" aria-label="Library views">
+      <button type="button" class="button secondary" data-library="sessions" aria-pressed="true">Saved sessions</button>
+      <button type="button" class="button secondary" data-library="builds" aria-pressed="false">Saved datasets</button>
+    </div>
+    <input id="library-filter" type="search" aria-label="Filter library" placeholder="Filter by brief or build ID">
     <p id="sessions-message" class="muted" role="status"></p>
     <ul id="sessions-list"></ul>
   </dialog>
@@ -83,28 +88,32 @@
           <span id="status" class="status" aria-live="polite">Ready</span>
         </div>
         <div class="workflow-body stage-content" id="trace-details" hidden>
-          <dl class="metrics" aria-label="Build metrics">
+          <dl class="metrics trace-metrics" aria-label="Build metrics">
             <div><dt>Exported rows</dt><dd id="metric-rows">—</dd></div>
             <div><dt>Rejected rows</dt><dd id="metric-rejected">—</dd></div>
-            <div><dt>Claude tokens</dt><dd id="metric-tokens">—</dd></div>
             <div><dt>Pages requested</dt><dd id="metric-pages">—</dd></div>
           </dl>
           <p class="notice" role="status" id="run-notice" hidden></p>
           <div class="trace-layout">
-            <section class="inspector" aria-labelledby="inspector-heading">
-              <div class="inspector-header">
-                <h2 id="inspector-heading">Stage details</h2>
-                <span id="inspector-count" class="minor"></span>
-              </div>
-              <p class="section-description" id="stage-description"></p>
-              <ol id="stage-events" class="stage-events" aria-label="Recorded events"></ol>
-            </section>
-            <section class="tree-panel" aria-labelledby="tree-heading">
+            <section aria-labelledby="tree-heading">
               <div class="tree-toolbar">
                 <h3 id="tree-heading">Build map</h3>
                 <span id="tree-size" class="tree-size"></span>
               </div>
-              <div id="build-tree" class="binary-tree" aria-label="Build stage map"></div>
+              <div class="tree-panel">
+                <div id="build-tree" class="binary-tree" aria-label="Build stage map"></div>
+              </div>
+              <div class="plan-summary" id="plan-summary" hidden>
+                <h4>Claude’s sourcing plan</h4>
+                <p id="plan-summary-text"></p>
+              </div>
+              <div class="activity-panel">
+                <div class="activity-header">
+                  <h4 id="activity-heading">Activity</h4>
+                  <button type="button" class="button secondary" id="all-activity" hidden>Show all activity</button>
+                </div>
+                <ol id="stage-events" class="stage-events" aria-labelledby="activity-heading"></ol>
+              </div>
             </section>
           </div>
           <div class="build-actions">

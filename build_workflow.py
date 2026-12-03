@@ -47,7 +47,12 @@ def workflow_step(event, info):
         return step("discover", "Check existing datasets",
                     "Review the previous export." if info.get("follow_up") else "Look for reusable native records.", state="active")
     if event == "search":
-        return step("discover", "Search with Keenable", info["query"], state="active")
+        query = info["query"]
+        if info.get("query_time"):
+            query = f"{query} (as of {info['query_time']})"
+        objective = info.get("objective")
+        children = [step("discover", "What Claude is looking for", objective)] if objective else None
+        return step("discover", "Search with Keenable", query, state="active", children=children)
     if event == "search_complete":
         return step("discover", "Shortlist source pages", f"{info['selected']} selected from {info['matches']} results.")
     if event == "fetch":
@@ -94,6 +99,11 @@ def workflow_step(event, info):
     if event == "coverage":
         return step("verify", "Check coverage of required fields",
                     f"{info['complete']} of {info['checked']} records have all required fields.")
+    if event == "validation_batch":
+        return step("verify", "Check rows against cited evidence",
+                    f"{info['accepted']:,} accepted in this batch. {info['total']:,} saved in total.")
+    if event == "monitor_created":
+        return step("discover", "Register a Keenable source monitor")
     if event == "enrichment_evidence":
         return step("read", "Read evidence for missing fields", f"{info['count']} records from {info['provider']}.")
     if event == "enrichment_review":
@@ -108,10 +118,6 @@ def workflow_step(event, info):
         return step("read", "Source warning", info["message"], state="notice")
     if event == "replan":
         return step("plan", "Revise the source search", "Use coverage gaps to focus the next search.", state="active")
-    if event == "orchestrator_step":
-        return step("compile", "Run compiler pass",
-                    f"Pass {info['turn']} of {info['max_turns']} · {info['rows']} of {info['target']} rows saved.",
-                    state="active")
     return None
 
 

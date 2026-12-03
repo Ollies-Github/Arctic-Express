@@ -467,6 +467,13 @@ class OrchestratorTests(unittest.TestCase):
 
                     with urlopen(f"http://127.0.0.1:{port}/sessions") as resp:
                         self.assertEqual(json.loads(resp.read())["sessions"], [])
+
+                    # Saved builds endpoint lists builds that have dataset.jsonl
+                    (run_dir / "dataset.jsonl").write_text(json.dumps({"id": "row-0001", "data": {"a": 1}}) + "\n", encoding="utf-8")
+                    with urlopen(f"http://127.0.0.1:{port}/builds") as resp:
+                        builds = json.loads(resp.read())["builds"]
+                    self.assertEqual([b["id"] for b in builds], [run_id])
+                    self.assertEqual(builds[0]["rows"], 7)
                 finally:
                     server.shutdown()
                     server.server_close()
