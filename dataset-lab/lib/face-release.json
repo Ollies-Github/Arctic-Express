@@ -1,0 +1,159 @@
+{
+  "sha256": "6a614188f2de1aae8d9478d23a990201f7e0d6b541422595c1e06275b0c5d91b",
+  "size": 5248,
+  "snapshot": "3.0.0",
+  "volumes": 121,
+  "presentations": 96,
+  "faceEvents": 12,
+  "duplicateIds": 0,
+  "rows": [
+    {
+      "id": "vol-020",
+      "start": 47.5,
+      "end": 50.0,
+      "events": [
+        [
+          48.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-021",
+      "start": 50.0,
+      "end": 52.5,
+      "events": [
+        [
+          50.0,
+          0.5,
+          0.5
+        ],
+        [
+          52.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-022",
+      "start": 52.5,
+      "end": 55.0,
+      "events": [
+        [
+          54.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-023",
+      "start": 55.0,
+      "end": 57.5,
+      "events": [
+        [
+          56.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-024",
+      "start": 57.5,
+      "end": 60.0,
+      "events": [
+        [
+          58.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-025",
+      "start": 60.0,
+      "end": 62.5,
+      "events": [
+        [
+          60.0,
+          0.5,
+          0.5
+        ],
+        [
+          62.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-026",
+      "start": 62.5,
+      "end": 65.0,
+      "events": [
+        [
+          64.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-027",
+      "start": 65.0,
+      "end": 67.5,
+      "events": [
+        [
+          66.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-028",
+      "start": 67.5,
+      "end": 70.0,
+      "events": [
+        [
+          68.0,
+          0.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "vol-029",
+      "start": 70.0,
+      "end": 72.5,
+      "events": [
+        [
+          70.0,
+          0.5,
+          0.5
+        ]
+      ]
+    }
+  ],
+  "eventsUrl": "https://raw.githubusercontent.com/OpenNeuroDatasets/ds000105/3.0.0/sub-1/func/sub-1_task-objectviewing_run-01_events.tsv",
+  "timingUrl": "https://raw.githubusercontent.com/OpenNeuroDatasets/ds000105/3.0.0/task-objectviewing_bold.json",
+  "datasetUrl": "https://openneuro.org/datasets/ds000105/versions/3.0.0",
+  "volumeUrl": "https://openneuro.org/crn/datasets/ds000105/snapshots/3.0.0/files/sub-1:func:sub-1_task-objectviewing_run-01_bold.nii.gz",
+  "usage": {
+    "calls": 2,
+    "searches": 1,
+    "pages": 2,
+    "allowanceUsd": "0.012",
+    "prepaidUsd": "0",
+    "model": "claude-haiku-5-5",
+    "inputTokens": 2211,
+    "outputTokens": 139,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "rateDate": "2026-12-03",
+    "modelEstimatedUsd": 0.0002906
+  }
+}

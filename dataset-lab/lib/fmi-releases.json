@@ -1,0 +1,267 @@
+[
+  {
+    "id": "52rx0-bhb23",
+    "version": 1,
+    "at": "2025-07-01T05:43:41.352303+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "f7hm4-tm904",
+    "version": 2,
+    "at": "2025-08-12T12:59:03.342399+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "43e3w-e6765",
+    "version": 3,
+    "at": "2025-09-03T03:46:52.561016+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "ay5b6-wj274",
+    "version": 4,
+    "at": "2025-10-01T11:02:55.132943+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "gdvym-5by25",
+    "version": 5,
+    "at": "2025-12-02T05:15:59.192400+00:00",
+    "files": {
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0"
+    }
+  },
+  {
+    "id": "m3xyr-y3d84",
+    "version": 6,
+    "at": "2025-12-04T12:12:24.965176+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "wx7z0-e3x36",
+    "version": 7,
+    "at": "2026-01-13T05:53:20.166134+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a"
+    }
+  },
+  {
+    "id": "90447-54e71",
+    "version": 8,
+    "at": "2026-02-17T09:23:38.328191+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f"
+    }
+  },
+  {
+    "id": "7qgfs-4gc15",
+    "version": 9,
+    "at": "2026-03-02T08:03:32.905299+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "21gsw-1nn49",
+    "version": 10,
+    "at": "2026-04-07T09:44:15.285661+00:00",
+    "files": {
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4"
+    }
+  },
+  {
+    "id": "4kd3f-45d53",
+    "version": 11,
+    "at": "2026-05-08T07:04:27.376936+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202604.dat": "md5:0ece58ba049eaddc27b12471e2e0866f"
+    }
+  },
+  {
+    "id": "7744z-m9262",
+    "version": 12,
+    "at": "2026-06-15T07:01:14.072056+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4",
+      "Rovaniemi_202604.dat": "md5:0ece58ba049eaddc27b12471e2e0866f",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202605.dat": "md5:9774c5fbc16989f51187eb5e920e13d7"
+    }
+  },
+  {
+    "id": "gkgzr-sx408",
+    "version": 13,
+    "at": "2026-07-01T05:26:25.947317+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4",
+      "Rovaniemi_202604.dat": "md5:0ece58ba049eaddc27b12471e2e0866f",
+      "Rovaniemi_202605.dat": "md5:9774c5fbc16989f51187eb5e920e13d7",
+      "Rovaniemi_202606.dat": "md5:45ab4febfb310fd6be4648a0044f8465",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791"
+    }
+  },
+  {
+    "id": "h497g-f3f38",
+    "version": 14,
+    "at": "2026-08-13T11:26:14.482084+00:00",
+    "files": {
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4",
+      "Rovaniemi_202604.dat": "md5:0ece58ba049eaddc27b12471e2e0866f",
+      "Rovaniemi_202605.dat": "md5:9774c5fbc16989f51187eb5e920e13d7",
+      "Rovaniemi_202606.dat": "md5:45ab4febfb310fd6be4648a0044f8465",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202607.dat": "md5:95147a77f922f56e467f7b9ac530f041"
+    }
+  },
+  {
+    "id": "kkav1-xf870",
+    "version": 15,
+    "at": "2026-09-04T03:34:07.695971+00:00",
+    "files": {
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4",
+      "Rovaniemi_202604.dat": "md5:0ece58ba049eaddc27b12471e2e0866f",
+      "Rovaniemi_202605.dat": "md5:9774c5fbc16989f51187eb5e920e13d7",
+      "Rovaniemi_202606.dat": "md5:45ab4febfb310fd6be4648a0044f8465",
+      "Rovaniemi_202607.dat": "md5:95147a77f922f56e467f7b9ac530f041",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202608.dat": "md5:9ba07e3c969c5886ece2f40a262e0bfe"
+    }
+  },
+  {
+    "id": "b75ft-5fc04",
+    "version": 16,
+    "at": "2026-11-03T13:06:37.193919+00:00",
+    "files": {
+      "Rovaniemi_202510.dat": "md5:0713007b7355dba8bfac11020c44b1a0",
+      "Rovaniemi_202511.dat": "md5:1d799d4e03bd6ee5d1c123895c3525d0",
+      "Rovaniemi_202602.dat": "md5:495cc556bfc3f8f982c88bfd2d3445f5",
+      "Rovaniemi_202506.dat": "md5:252342ed19996999fb7da6d488c7ee35",
+      "Rovaniemi_202507.dat": "md5:d09331bbc8546e3267fdf8e6abaf0b27",
+      "Rovaniemi_202508.dat": "md5:282979f249c97e2e456ab8250d6c10ca",
+      "Rovaniemi_202509.dat": "md5:5ed9efc27af9f0e565ff6143c5b42bb8",
+      "Rovaniemi_202512.dat": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+      "Rovaniemi_202601.dat": "md5:cf317f169830d2ac9ad541e6cd10830f",
+      "Rovaniemi_202603.dat": "md5:c00382f59a604f31922137ec21cd14b4",
+      "Rovaniemi_202604.dat": "md5:0ece58ba049eaddc27b12471e2e0866f",
+      "Rovaniemi_202605.dat": "md5:9774c5fbc16989f51187eb5e920e13d7",
+      "Rovaniemi_202606.dat": "md5:45ab4febfb310fd6be4648a0044f8465",
+      "Rovaniemi_202607.dat": "md5:95147a77f922f56e467f7b9ac530f041",
+      "Rovaniemi_Table1.txt": "md5:a798e25ca52d2876300f7f6e766c6791",
+      "Rovaniemi_202608.dat": "md5:9ba07e3c969c5886ece2f40a262e0bfe",
+      "Rovaniemi_202609.dat": "md5:0d3dd80c2a15e9a18e3e800d7cfe5cc4",
+      "Rovaniemi_202610.dat": "md5:1cd84d903b291621b79b17234bfb0462"
+    }
+  }
+]

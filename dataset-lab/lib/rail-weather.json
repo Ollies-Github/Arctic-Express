@@ -1,0 +1,322 @@
+{
+  "sensor": "69812",
+  "distanceKm": 1.25,
+  "weatherRecord": "https://fmi.b2share.csc.fi/records/wx7z0-e3x36",
+  "fileChecksum": "md5:e09e5ac0082269afe6e494cb4cc1131a",
+  "stationChecksum": "md5:a798e25ca52d2876300f7f6e766c6791",
+  "weatherSource": "https://fmi.b2share.csc.fi/api/records/wx7z0-e3x36/files/Rovaniemi_202512.dat/content",
+  "stationSource": "https://rata.digitraffic.fi/api/v1/metadata/stations",
+  "sensorTable": "https://fmi.b2share.csc.fi/api/records/wx7z0-e3x36/files/Rovaniemi_Table1.txt/content",
+  "rows": [
+    {
+      "serviceDate": "2025-12-01",
+      "actualUtc": "2025-12-02T05:16:22.000Z",
+      "delaySeconds": -218,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-01/265",
+      "hourEndUtc": "2025-12-02T05:00:00+00:00",
+      "temperatureC": -12.7,
+      "measurements": 11,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-02",
+      "actualUtc": "2025-12-03T05:21:19.000Z",
+      "delaySeconds": 79,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-02/265",
+      "hourEndUtc": "2025-12-03T05:00:00+00:00",
+      "temperatureC": 1.6,
+      "measurements": 11,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-03",
+      "actualUtc": "2025-12-04T05:33:56.000Z",
+      "delaySeconds": 836,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-03/265",
+      "hourEndUtc": "2025-12-04T05:00:00+00:00",
+      "temperatureC": 0.3,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-04",
+      "actualUtc": "2025-12-05T05:17:06.000Z",
+      "delaySeconds": -174,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-04/265",
+      "hourEndUtc": "2025-12-05T05:00:00+00:00",
+      "temperatureC": -3.1,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-05",
+      "actualUtc": "2025-12-06T05:17:50.000Z",
+      "delaySeconds": -130,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-05/265",
+      "hourEndUtc": "2025-12-06T05:00:00+00:00",
+      "temperatureC": -2.1,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-06",
+      "actualUtc": "2025-12-07T05:14:34.000Z",
+      "delaySeconds": -326,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-06/265",
+      "hourEndUtc": "2025-12-07T05:00:00+00:00",
+      "temperatureC": -3.0,
+      "measurements": 13,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-07",
+      "actualUtc": "2025-12-08T05:18:50.000Z",
+      "delaySeconds": -70,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-07/265",
+      "hourEndUtc": "2025-12-08T05:00:00+00:00",
+      "temperatureC": -5.3,
+      "measurements": 11,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-08",
+      "actualUtc": "2025-12-09T05:23:15.000Z",
+      "delaySeconds": 195,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-08/265",
+      "hourEndUtc": "2025-12-09T05:00:00+00:00",
+      "temperatureC": -5.9,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-09",
+      "actualUtc": "2025-12-10T05:26:55.000Z",
+      "delaySeconds": 415,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-09/265",
+      "hourEndUtc": "2025-12-10T05:00:00+00:00",
+      "temperatureC": -4.1,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-10",
+      "actualUtc": "2025-12-11T05:21:38.000Z",
+      "delaySeconds": 98,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-10/265",
+      "hourEndUtc": "2025-12-11T05:00:00+00:00",
+      "temperatureC": -3.9,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-11",
+      "actualUtc": "2025-12-12T05:21:42.000Z",
+      "delaySeconds": 102,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-11/265",
+      "hourEndUtc": "2025-12-12T05:00:00+00:00",
+      "temperatureC": -15.1,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-12",
+      "actualUtc": "2025-12-13T05:30:28.000Z",
+      "delaySeconds": 628,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-12/265",
+      "hourEndUtc": "2025-12-13T05:00:00+00:00",
+      "temperatureC": -24.2,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-13",
+      "actualUtc": "2025-12-14T05:19:47.000Z",
+      "delaySeconds": -13,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-13/265",
+      "hourEndUtc": "2025-12-14T05:00:00+00:00",
+      "temperatureC": -9.4,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-14",
+      "actualUtc": "2025-12-15T05:19:23.000Z",
+      "delaySeconds": -37,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-14/265",
+      "hourEndUtc": "2025-12-15T05:00:00+00:00",
+      "temperatureC": -6.0,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-15",
+      "actualUtc": "2025-12-16T05:19:02.000Z",
+      "delaySeconds": -58,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-15/265",
+      "hourEndUtc": "2025-12-16T05:00:00+00:00",
+      "temperatureC": -4.0,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-16",
+      "actualUtc": "2025-12-17T05:45:53.000Z",
+      "delaySeconds": 1553,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-16/265",
+      "hourEndUtc": "2025-12-17T05:00:00+00:00",
+      "temperatureC": -1.5,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-17",
+      "actualUtc": "2025-12-18T05:17:41.000Z",
+      "delaySeconds": -139,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-17/265",
+      "hourEndUtc": "2025-12-18T05:00:00+00:00",
+      "temperatureC": -3.7,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-18",
+      "actualUtc": "2025-12-19T05:25:19.000Z",
+      "delaySeconds": 319,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-18/265",
+      "hourEndUtc": "2025-12-19T05:00:00+00:00",
+      "temperatureC": 0.3,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-19",
+      "actualUtc": "2025-12-20T05:24:01.000Z",
+      "delaySeconds": 241,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-19/265",
+      "hourEndUtc": "2025-12-20T05:00:00+00:00",
+      "temperatureC": 1.6,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-20",
+      "actualUtc": "2025-12-21T05:16:20.000Z",
+      "delaySeconds": -220,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-20/265",
+      "hourEndUtc": "2025-12-21T05:00:00+00:00",
+      "temperatureC": -3.4,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-21",
+      "actualUtc": "2025-12-22T06:38:13.000Z",
+      "delaySeconds": 4693,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-21/265",
+      "hourEndUtc": "2025-12-22T06:00:00+00:00",
+      "temperatureC": -9.9,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-22",
+      "actualUtc": "2025-12-23T05:28:52.000Z",
+      "delaySeconds": 532,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-22/265",
+      "hourEndUtc": "2025-12-23T05:00:00+00:00",
+      "temperatureC": -10.8,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-23",
+      "actualUtc": "2025-12-24T05:21:54.000Z",
+      "delaySeconds": 114,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-23/265",
+      "hourEndUtc": "2025-12-24T05:00:00+00:00",
+      "temperatureC": -14.4,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-24",
+      "actualUtc": "2025-12-25T05:16:09.000Z",
+      "delaySeconds": -231,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-24/265",
+      "hourEndUtc": "2025-12-25T05:00:00+00:00",
+      "temperatureC": -2.9,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-25",
+      "actualUtc": "2025-12-26T05:19:32.000Z",
+      "delaySeconds": -28,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-25/265",
+      "hourEndUtc": "2025-12-26T05:00:00+00:00",
+      "temperatureC": -2.9,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-26",
+      "actualUtc": "2025-12-27T05:28:06.000Z",
+      "delaySeconds": 486,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-26/265",
+      "hourEndUtc": "2025-12-27T05:00:00+00:00",
+      "temperatureC": -0.1,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-27",
+      "actualUtc": "2025-12-28T11:27:22.000Z",
+      "delaySeconds": 22042,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-27/265",
+      "hourEndUtc": "2025-12-28T11:00:00+00:00",
+      "temperatureC": -7.3,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-28",
+      "actualUtc": "2025-12-29T08:33:38.000Z",
+      "delaySeconds": 11618,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-28/265",
+      "hourEndUtc": "2025-12-29T08:00:00+00:00",
+      "temperatureC": -8.3,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-29",
+      "actualUtc": "2025-12-30T05:28:35.000Z",
+      "delaySeconds": 515,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-29/265",
+      "hourEndUtc": "2025-12-30T05:00:00+00:00",
+      "temperatureC": -9.6,
+      "measurements": 12,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-30",
+      "actualUtc": "2025-12-31T05:20:10.000Z",
+      "delaySeconds": 10,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-30/265",
+      "hourEndUtc": "2025-12-31T05:00:00+00:00",
+      "temperatureC": -18.9,
+      "measurements": 13,
+      "status": "Matched"
+    },
+    {
+      "serviceDate": "2025-12-31",
+      "actualUtc": "2026-01-01T06:00:00.000Z",
+      "delaySeconds": 2400,
+      "trainSource": "https://rata.digitraffic.fi/api/v1/trains/2025-12-31/265",
+      "hourEndUtc": null,
+      "temperatureC": null,
+      "measurements": null,
+      "status": "Outside December weather coverage"
+    }
+  ]
+}
