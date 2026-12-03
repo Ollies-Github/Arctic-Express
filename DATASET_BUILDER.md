@@ -50,8 +50,11 @@ starts at $1.00, adds $0.10 per 10,000 recorded Claude input and output tokens
 and $0.25 per MiB of the downloadable file, then rounds up to the nearest cent.
 Creem calculates tax at checkout.
 
-The Dataset view also offers a monthly test subscription with a price derived
-from the export quote. Creem handles checkout and confirmation in its sandbox.
+The monthly subscription costs 25% of the one-time export subtotal, rounded to the nearest
+cent with half cents rounded up. Creem handles checkout and confirmation in its sandbox.
+For monthly rates between $0.50 and $0.99, a permanent discount on the recurring
+product preserves the quoted rate. The app displays rates below Creem’s $0.50
+checkout minimum and disables monthly checkout for those rates.
 The subscription is a billing preview. Automatic refresh is reserved for a
 future release.
 

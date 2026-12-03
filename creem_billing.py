@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from pathlib import Path
 from threading import Lock
 
@@ -23,6 +23,8 @@ DEFAULT_API_BASE = "https://test-api.creem.io/v1"
 ORDERS_LOCK = Lock()
 PRICE_CURRENCY = "USD"
 BASE_PRICE_CENTS = 100
+CREEM_MIN_PRODUCT_CENTS = 100
+CREEM_MIN_CHARGE_CENTS = 50
 TOKEN_RATE_CENTS_PER_10K = 10
 DATA_RATE_CENTS_PER_MIB = 25
 MAX_PRICE_CENTS = 99_999_999
@@ -264,7 +266,9 @@ def create_shop_checkout(*, base_url: str, slug: str, product: dict) -> dict:
 def subscription_quote(export_quote):
     if api_base() != DEFAULT_API_BASE or not api_key() or not export_quote:
         return None
-    return {"amount": export_quote["amount"], "currency": export_quote["currency"], "interval": "month"}
+    monthly_cents = (Decimal(export_quote["amount"]) / 4).to_integral_value(rounding=ROUND_HALF_UP)
+    return {"amount": int(monthly_cents), "currency": export_quote["currency"], "interval": "month",
+            "minimum_charge": CREEM_MIN_CHARGE_CENTS}
 
 
 def get_test_subscription(build_id):
@@ -283,13 +287,16 @@ def get_test_subscription(build_id):
 def create_subscription_checkout(*, base_url: str, build_id: str) -> dict:
     quote = subscription_quote(quote_for_build(build_id))
     if not quote:
-        raise CreemError("Test subscriptions require a completed export and Creem Test Mode.")
-    # Creem recurring checkouts use a product price. Reuse a sandbox product for each price.
+        raise CreemError("Monthly updates are unavailable for this export.")
+    if quote["amount"] < quote["minimum_charge"]:
+        raise CreemError("The monthly price is below Creem’s $0.50 minimum charge.")
+    # Creem requires a list price of at least one dollar for paid recurring products.
+    list_price = max(quote["amount"], CREEM_MIN_PRODUCT_CENTS)
     product = _request_json("POST", "/products", payload={
-        "external_id": f"derive-test-refresh-usd-{quote['amount']}",
-        "name": "Derive dataset refresh (test)",
-        "description": "Sandbox monthly billing preview for a Derive dataset.",
-        "price": quote["amount"],
+        "external_id": f"derive-monthly-updates-usd-{quote['amount']}",
+        "name": "Derive monthly dataset updates",
+        "description": "Monthly subscription for updates to your Derive dataset.",
+        "price": list_price,
         "currency": quote["currency"],
         "billing_type": "recurring",
         "billing_period": "every-month",
@@ -297,13 +304,29 @@ def create_subscription_checkout(*, base_url: str, build_id: str) -> dict:
         "tax_category": "saas",
     })
     if (not product.get("id") or product.get("billing_type") != "recurring"
-        or product.get("billing_period") != "every-month" or product.get("price") != quote["amount"]
+        or product.get("billing_period") != "every-month" or product.get("price") != list_price
         or product.get("currency") != quote["currency"]):
-        raise CreemError("Creem did not confirm the monthly test price.")
-    return _open_checkout(base_url, product["id"], quote, build_id=build_id, subscription=True)
+        raise CreemError("Creem could not verify the monthly price.")
+    discount = None
+    if list_price > quote["amount"]:
+        discount_amount = list_price - quote["amount"]
+        discount = _request_json("POST", "/discounts", payload={
+            "external_id": f"derive-monthly-usd-{quote['amount']}",
+            "name": "Monthly updates price",
+            "type": "fixed",
+            "amount": discount_amount,
+            "currency": quote["currency"],
+            "duration": "forever",
+            "applies_to_products": [product["id"]],
+        })
+        if (not discount.get("id") or not discount.get("code") or discount.get("type") != "fixed"
+            or discount.get("amount") != discount_amount or discount.get("currency") != quote["currency"]
+            or discount.get("duration") != "forever" or discount.get("applies_to_products") != [product["id"]]):
+            raise CreemError("Creem could not verify the recurring discount.")
+    return _open_checkout(base_url, product["id"], quote, build_id=build_id, subscription=True, discount=discount)
 
 
-def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None, subscription=False):
+def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None, subscription=False, discount=None):
     token = secrets.token_urlsafe(18)
     parsed_base = urllib.parse.urlsplit(base_url.rstrip("/"))
     if parsed_base.hostname == "127.0.0.1":
@@ -322,6 +345,8 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None, subs
         "metadata": {"order_token": token, **target, **kind},
     }
     custom_price = not shop_slug and not subscription
+    if discount:
+        payload["discount_code"] = discount["code"]
     if custom_price:
         payload["custom_price"] = quote["amount"]
         payload["metadata"].update(claude_tokens=str(quote["tokens"]), dataset_bytes=str(quote["bytes"]))
@@ -333,7 +358,12 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None, subs
     if not checkout_id or parsed.scheme != "https" or (host != "creem.io" and not host.endswith(".creem.io")):
         raise CreemError("Creem returned an unexpected checkout URL.")
     if subscription and not parsed.path.startswith("/test/checkout/"):
-        raise CreemError("Creem did not return a test checkout.")
+        raise CreemError("Creem returned an unexpected subscription checkout.")
+    if discount:
+        query = urllib.parse.urlencode({"checkout_id": checkout_id})
+        checkout = _request_json("GET", f"/checkouts?{query}")
+        if (checkout.get("discount") or {}).get("id") != discount["id"]:
+            raise CreemError("Creem did not apply the quoted monthly price.")
     if custom_price and response.get("custom_price") != quote["amount"]:
         raise CreemError("Creem did not confirm the quoted dataset price.")
 
@@ -342,6 +372,7 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None, subs
         "checkout_id": checkout_id,
         "checkout_url": checkout_url,
         "product_id": prod,
+        **({"discount_id": discount["id"]} if discount else {}),
         "build_id": build_id,
         "shop_slug": shop_slug,
         **kind,
@@ -393,6 +424,8 @@ def _apply_checkout_payload(record: dict, checkout: dict) -> bool:
     is_paid = status == "completed" and order.get("status") == "paid" and bool(order.get("id"))
     quote = record.get("quote")
     subscription_checkout = record.get("kind") == "subscription"
+    discount = checkout.get("discount")
+    discount_id = discount.get("id") if isinstance(discount, dict) else discount
     if is_paid and quote and (
         checkout.get("id") != record["checkout_id"]
         or (not record.get("shop_slug") and not subscription_checkout and checkout.get("custom_price") != quote["amount"])
@@ -400,6 +433,7 @@ def _apply_checkout_payload(record: dict, checkout: dict) -> bool:
         or order.get("currency") != quote["currency"]
         or type(order.get("amount")) is not int
         or order["amount"] < quote["amount"]
+        or (record.get("discount_id") and discount_id != record["discount_id"])
         or (type(amount_due) is int and type(paid_amount) is int and paid_amount < amount_due)
     ):
         record["status"] = "price_mismatch"

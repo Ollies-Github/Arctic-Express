@@ -20,26 +20,38 @@ import creem_billing
 class CreemBillingTests(unittest.TestCase):
     def test_recurring_sandbox_checkout_does_not_unlock_export(self):
         build_id = "20261203-abcdef123456"
-        amount = 127
+        export_amount = 275
+        amount = 69
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.object(creem_billing, "OUTPUTS", Path(tmp)),
             patch.object(creem_billing, "ORDERS_FILE", Path(tmp) / "orders.json"),
             patch.object(creem_billing, "api_base", return_value=creem_billing.DEFAULT_API_BASE),
             patch.object(creem_billing, "api_key", return_value="fixture"),
-            patch.object(creem_billing, "quote_for_build", return_value={"amount": amount, "currency": "USD"}),
+            patch.object(creem_billing, "quote_for_build", return_value={"amount": export_amount, "currency": "USD"}),
             patch.object(creem_billing, "_request_json", side_effect=[
-                {"id": "prod_plan", "currency": "USD", "price": amount,
+                {"id": "prod_plan", "currency": "USD", "price": 100,
                  "billing_type": "recurring", "billing_period": "every-month"},
+                {"id": "dis_plan", "code": "MONTHLY", "type": "fixed", "duration": "forever",
+                 "currency": "USD", "amount": 31, "applies_to_products": ["prod_plan"]},
                 {"id": "ch_plan", "checkout_url": "https://creem.io/test/checkout/prod_plan/ch_plan"},
+                {"id": "ch_plan", "discount": {"id": "dis_plan"}},
                 {"id": "ch_plan", "status": "completed", "subscription": {"id": "sub_plan"},
+                 "discount": {"id": "dis_plan"},
                  "order": {"id": "ord_plan", "status": "paid", "amount": amount,
                            "product": "prod_plan", "currency": "USD"}},
             ]) as provider,
         ):
             (Path(tmp) / build_id).mkdir()
             checkout = creem_billing.create_subscription_checkout(base_url="http://localhost:8765", build_id=build_id)
-            payload = provider.call_args.kwargs["payload"]
+            self.assertEqual(checkout["quote"]["amount"], amount)
+            list_price = provider.call_args_list[0].kwargs["payload"]["price"]
+            discount = provider.call_args_list[1].kwargs["payload"]
+            self.assertEqual(list_price - discount["amount"], amount)
+            self.assertEqual(discount["duration"], "forever")
+            self.assertEqual(discount["applies_to_products"], ["prod_plan"])
+            payload = provider.call_args_list[2].kwargs["payload"]
+            self.assertEqual(payload["discount_code"], "MONTHLY")
             self.assertNotIn("custom_price", payload)
             self.assertIn("kind=subscription", payload["success_url"])
             self.assertIsNone(creem_billing.sync_pending_build_order(build_id))
@@ -48,6 +60,44 @@ class CreemBillingTests(unittest.TestCase):
             self.assertTrue(verified["paid"])
             self.assertEqual(creem_billing.get_test_subscription(build_id)["id"], "sub_plan")
             self.assertFalse(creem_billing.is_build_paid(build_id))
+
+    def test_subminimum_monthly_rate_keeps_quoted_price(self):
+        with (
+            patch.object(creem_billing, "api_base", return_value=creem_billing.DEFAULT_API_BASE),
+            patch.object(creem_billing, "api_key", return_value="fixture"),
+            patch.object(creem_billing, "quote_for_build", return_value={"amount": 103, "currency": "USD"}),
+            patch.object(creem_billing, "_request_json") as provider,
+        ):
+            quote = creem_billing.subscription_quote(creem_billing.quote_for_build("build"))
+            self.assertEqual((quote["amount"], quote["minimum_charge"]), (26, 50))
+            with self.assertRaisesRegex(creem_billing.CreemError, "minimum charge"):
+                creem_billing.create_subscription_checkout(base_url="http://localhost:8765", build_id="build")
+            provider.assert_not_called()
+
+    def test_quarter_price_above_creem_minimum_uses_regular_monthly_product(self):
+        with (
+            patch.object(creem_billing, "api_base", return_value=creem_billing.DEFAULT_API_BASE),
+            patch.object(creem_billing, "api_key", return_value="fixture"),
+            patch.object(creem_billing, "quote_for_build", return_value={"amount": 1002, "currency": "USD"}),
+            patch.object(creem_billing, "_request_json", return_value={
+                "id": "prod_plan", "currency": "USD", "price": 251,
+                "billing_type": "recurring", "billing_period": "every-month",
+            }) as provider,
+            patch.object(creem_billing, "_open_checkout") as checkout,
+        ):
+            creem_billing.create_subscription_checkout(base_url="http://localhost:8765", build_id="build")
+            provider.assert_called_once()
+            self.assertEqual(provider.call_args.kwargs["payload"]["price"], 251)
+            self.assertEqual(checkout.call_args.args[2]["amount"], 251)
+            self.assertIsNone(checkout.call_args.kwargs["discount"])
+
+    def test_missing_discount_prevents_returning_a_full_price_checkout(self):
+        with patch.object(creem_billing, "_request_json", side_effect=[
+            {"id": "ch_plan", "checkout_url": "https://creem.io/test/checkout/prod_plan/ch_plan"},
+            {"id": "ch_plan"},
+        ]), self.assertRaisesRegex(creem_billing.CreemError, "quoted monthly price"):
+            creem_billing._open_checkout("http://localhost:8765", "prod_plan", {"amount": 25, "currency": "USD"},
+                                         subscription=True, discount={"id": "dis_plan", "code": "MONTHLY"})
 
     def test_checkout_verify_and_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:

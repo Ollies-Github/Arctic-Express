@@ -288,10 +288,14 @@ function renderExport(build) {
   const recurring = build.subscription_quote;
   byId('subscription-panel').hidden = !recurring;
   if (recurring) {
-    subscribeButton.disabled = Boolean(build.test_subscription);
-    subscribeButton.textContent = build.test_subscription ? 'Test subscription confirmed'
-      : `Test subscribe for ${formatPrice(recurring.amount, recurring.currency)}/mo`;
-    showNotice('subscription-notice', build.test_subscription ? 'Creem confirmed the test subscription.' : '', 'success');
+    const belowMinimum = recurring.amount < recurring.minimum_charge;
+    subscribeButton.disabled = Boolean(build.test_subscription) || belowMinimum;
+    const monthlyPrice = formatPrice(recurring.amount, recurring.currency);
+    subscribeButton.textContent = build.test_subscription ? 'Subscribed'
+      : belowMinimum ? `${monthlyPrice}/mo` : `Subscribe for ${monthlyPrice}/mo`;
+    const notice = build.test_subscription ? 'Monthly subscription confirmed.' : belowMinimum
+      ? `This rate is below Creem’s ${formatPrice(recurring.minimum_charge, recurring.currency)} monthly checkout minimum.` : '';
+    showNotice('subscription-notice', notice, build.test_subscription ? 'success' : '');
   }
   const filename = build.download_filename || 'dataset.jsonl';
   const zip = filename === 'dataset.zip';
@@ -540,7 +544,9 @@ for (const [kind, mode] of Object.entries(checkoutModes)) {
     const target = currentBuild?.id;
     if (!target || !currentBuild[mode.quote]) return;
     const pending = readStorage(mode.storage);
-    const alreadyOpen = pending?.build_id === target && pending?.url;
+    const quote = currentBuild[mode.quote];
+    const alreadyOpen = pending?.build_id === target && pending?.url && (kind !== 'subscription' ||
+      (pending.quote?.amount === quote.amount && pending.quote?.currency === quote.currency));
     const popup = alreadyOpen ? null : window.open('', '_blank');
     if (popup) popup.opener = null;
     mode.button.disabled = true;
@@ -551,7 +557,7 @@ for (const [kind, mode] of Object.entries(checkoutModes)) {
           || (kind === 'subscription' && !url.pathname.startsWith('/test/checkout/'))) {
         throw new Error('Creem returned an invalid checkout address.');
       }
-      sessionStorage.setItem(mode.storage, JSON.stringify({token: order.token, build_id: target, url: url.href}));
+      sessionStorage.setItem(mode.storage, JSON.stringify({token: order.token, build_id: target, url: url.href, quote: order.quote}));
       if (popup) popup.location.replace(url.href);
       const notice = byId(mode.notice);
       notice.dataset.tone = '';
