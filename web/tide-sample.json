@@ -1,0 +1,125 @@
+{
+  "hourly": [
+    [
+      1.6158,
+      1.4819
+    ],
+    [
+      1.7331,
+      1.5764
+    ],
+    [
+      1.7375,
+      1.5405
+    ],
+    [
+      1.6036,
+      1.3578
+    ],
+    [
+      1.2948,
+      1.0545
+    ],
+    [
+      0.9212,
+      0.7198
+    ],
+    [
+      0.6643,
+      0.4252
+    ],
+    [
+      0.4565,
+      0.1903
+    ],
+    [
+      0.3692,
+      0.0714
+    ],
+    [
+      0.4951,
+      0.1598
+    ],
+    [
+      0.7884,
+      0.4399
+    ],
+    [
+      1.1194,
+      0.7707
+    ],
+    [
+      1.3397,
+      1.0336
+    ],
+    [
+      1.4818,
+      1.2002
+    ],
+    [
+      1.5646,
+      1.2639
+    ],
+    [
+      1.5082,
+      1.1944
+    ],
+    [
+      1.2804,
+      0.9841
+    ],
+    [
+      0.9789,
+      0.7045
+    ],
+    [
+      0.7038,
+      0.4581
+    ],
+    [
+      0.5516,
+      0.2931
+    ],
+    [
+      0.5165,
+      0.2391
+    ],
+    [
+      0.6512,
+      0.3643
+    ],
+    [
+      0.9399,
+      0.6786
+    ],
+    [
+      1.2949,
+      1.0534
+    ]
+  ],
+  "rows": [
+    {
+      "utc": "00:00",
+      "observed": 1.534,
+      "predicted": 1.404,
+      "residual": 0.13
+    },
+    {
+      "utc": "00:06",
+      "observed": 1.557,
+      "predicted": 1.425,
+      "residual": 0.132
+    },
+    {
+      "utc": "00:12",
+      "observed": 1.582,
+      "predicted": 1.444,
+      "residual": 0.138
+    }
+  ],
+  "sources": [
+    "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=8518750&begin_date=20220601&end_date=20220601&datum=MLLW&time_zone=gmt&units=metric&format=json&application=DatasetAtlas&product=water_level",
+    "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=8518750&begin_date=20220601&end_date=20220601&datum=MLLW&time_zone=gmt&units=metric&format=json&application=DatasetAtlas&product=predictions&interval=6"
+  ],
+  "count": 240
+}

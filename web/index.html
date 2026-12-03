@@ -6,14 +6,26 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Build datasets from a brief and inspect their sources, validation and export.">
   <title>Derive · Dataset workspace</title>
+  <link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/front-page.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="masthead">
     <div class="topbar">
-      <a class="brand" href="#brief"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
-      <button id="new-build" class="button secondary" type="button" hidden>New build</button>
+      <a class="brand" href="#brief" aria-label="Derive home"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
+      <nav class="step-nav" aria-label="Dataset workflow">
+        <a href="#brief" data-view="brief" aria-current="step">Workspace</a>
+        <a href="#trace" data-view="trace">Build log</a>
+        <a href="#dataset" data-view="dataset">Dataset</a>
+        <a href="#shop" data-view="shop">Shop</a>
+      </nav>
+      <div class="top-tools">
+        <button id="new-build" class="button secondary" type="button" hidden>New build</button>
+        <button id="sessions-toggle" type="button" aria-haspopup="dialog">Library</button>
+        <a class="mcp-link" href="https://arctic-dataset-lab.arnz.chatgpt.site/integrations" target="_blank" rel="noopener noreferrer">Connect MCP <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
 
@@ -32,42 +44,85 @@
   </dialog>
 
   <div class="workspace-shell">
-  <nav class="step-nav" aria-label="Dataset workflow">
-    <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Plan</a>
-    <a href="#trace" data-view="trace"><span>02</span> Build</a>
-    <a href="#dataset" data-view="dataset"><span>03</span> Dataset</a>
-    <button id="sessions-toggle" type="button" aria-haspopup="dialog">Library</button>
-    <a href="#shop" data-view="shop" class="shop-nav">Dataset Shop</a>
-    <a href="https://arctic-dataset-lab.arnz.chatgpt.site/integrations" target="_blank" rel="noopener noreferrer">MCP &amp; Skill ↗</a>
-  </nav>
   <main>
     <div id="workflow-view">
       <section class="workflow-step" id="brief-view" aria-labelledby="brief-heading">
-        <div class="workflow-heading">
-          <h1 id="brief-heading" tabindex="-1">Plan your dataset</h1>
-          <p>Describe the records, fields, and source constraints.</p>
-        </div>
-        <div class="workflow-body">
-          <form class="composer" id="build-form">
-            <div class="field">
-              <label for="dataset-brief">Dataset brief</label>
-              <textarea id="dataset-brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What should each record contain?"></textarea>
-            </div>
-            <p id="brief-context" class="section-description" hidden></p>
-            <div class="composer-actions">
-              <div class="row-setting">
-                <label for="row-count">Maximum rows</label>
-                <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required>
+        <div class="brief-hero">
+          <div class="brief-desk">
+            <h1 id="brief-heading" tabindex="-1">What data<br><em>do you need?</em></h1>
+            <p class="brief-intro">Describe the rows you need. Derive combines sources into a dataset you can inspect, refine and export.</p>
+            <form class="composer" id="build-form">
+              <div class="field">
+                <label for="dataset-brief">Your dataset brief</label>
+                <textarea id="dataset-brief" name="brief" rows="2" minlength="4" maxlength="1500" required placeholder="e.g. Match train arrivals in Lapland to their stations…"></textarea>
               </div>
-              <button id="submit" class="button primary" type="submit">Run build</button>
+              <p id="brief-context" class="section-description" hidden></p>
+              <div class="composer-actions">
+                <div class="row-setting">
+                  <label for="row-count">Max rows</label>
+                  <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required>
+                </div>
+                <button id="submit" class="button primary" type="submit">Build dataset <span aria-hidden="true">↗</span></button>
+              </div>
+            </form>
+            <details class="conversation-panel" id="conversation-panel" hidden>
+              <summary>Brief history</summary>
+              <ol id="conversation" aria-label="Brief history"></ol>
+            </details>
+            <p class="notice" role="status" id="session-notice" hidden></p>
+          </div>
+
+          <figure class="tide-card" aria-labelledby="tide-title">
+            <div class="tide-head">
+              <span class="plate-label"><i aria-hidden="true"></i> Dataset preview</span>
+              <div class="plate-switch" role="group" aria-label="Preview format">
+                <button type="button" id="show-print" aria-pressed="true" aria-controls="tide-surface">Surface</button>
+                <button type="button" id="show-rows" aria-pressed="false" aria-controls="tide-rows">Rows</button>
+              </div>
             </div>
-          </form>
-          <details class="conversation-panel" id="conversation-panel" hidden>
-            <summary>Brief history</summary>
-            <ol id="conversation" aria-label="Brief history"></ol>
-          </details>
-          <p class="notice" role="status" id="session-notice" hidden></p>
+            <div class="tide-stage">
+              <div id="tide-surface">
+                <img class="tide-poster" id="tide-poster" src="/tide-print.webp" width="1220" height="650" alt="Two high tides and two low tides. The front edge follows measured water level and the back edge follows the prediction.">
+                <canvas id="tide-canvas" hidden aria-hidden="true"></canvas>
+                <div class="print-caption"><span>00h</span><span>Time · UTC</span><span>23h</span></div>
+              </div>
+              <div id="tide-rows" class="plate-rows" hidden>
+                <table><caption>First three readings · metres above MLLW</caption>
+                  <thead><tr><th scope="col">UTC</th><th scope="col">Observed</th><th scope="col">Predicted</th><th scope="col">Difference</th></tr></thead>
+                  <tbody id="tide-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <figcaption class="tide-caption">
+              <div class="tide-dateline">The Battery, NY <span></span> 01 Jun 2022</div>
+              <h2 id="tide-title">New York Harbor tides</h2>
+              <p>240 paired readings. The surface follows the hourly averages.</p>
+              <div class="tide-controls">
+                <a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750" target="_blank" rel="noopener noreferrer">NOAA CO-OPS <span aria-hidden="true">↗</span></a>
+                <label id="tide-angle-control" hidden>Rotate <input type="range" id="tide-angle" min="-100" max="100" step="5" value="0" aria-label="Rotate tide surface"></label>
+              </div>
+              <p class="plate-notice" id="tide-notice" role="status" hidden></p>
+            </figcaption>
+          </figure>
         </div>
+
+        <section class="starter-section" aria-labelledby="starter-title">
+          <div class="starter-header"><h2 id="starter-title">Try a dataset brief</h2><a href="#shop">Browse the shop <span aria-hidden="true">↗</span></a></div>
+          <div class="starter-list">
+            <button type="button" class="starter" data-brief="Join Rovaniemi train arrivals with station metadata">
+              <span class="sample-stamp stamp-rail" aria-hidden="true"></span>
+              <span class="starter-copy"><strong>Lapland rail arrivals</strong><small>Timetables × stations</small></span><span class="starter-arrow" aria-hidden="true">↗</span>
+            </button>
+            <button type="button" class="starter" data-brief="Join Haxby fMRI volumes with stimulus events">
+              <span class="sample-stamp stamp-mri" aria-hidden="true"></span>
+              <span class="starter-copy"><strong>Labelled brain scans</strong><small>fMRI volumes × stimulus events</small></span><span class="starter-arrow" aria-hidden="true">↗</span>
+            </button>
+            <button type="button" class="starter" data-brief="Join Alabama air quality with asthma prevalence in 2022">
+              <span class="sample-stamp stamp-air" aria-hidden="true"></span>
+              <span class="starter-copy"><strong>Alabama air quality</strong><small>County AQI × asthma prevalence</small></span><span class="starter-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+        </section>
       </section>
 
       <section class="workflow-step" id="trace-view" aria-labelledby="trace-heading" hidden>

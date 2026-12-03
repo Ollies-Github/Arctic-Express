@@ -1,5 +1,6 @@
 import {createBuildTree, evidenceLink} from './build-tree.js';
 import {createDatasetShop} from './shop.js';
+import {setupFrontPage} from './front-page.js';
 
 const byId = id => document.getElementById(id);
 const form = byId('build-form');
@@ -73,6 +74,7 @@ function showView(view, {focus = false, changeAddress = false} = {}) {
   const panel = byId(`${active}-view`);
   if (active === 'shop' && previous !== 'shop') shop.resume(new URLSearchParams(location.search));
   currentView = active;
+  document.body.dataset.route = active;
   byId('workflow-view').hidden = active === 'shop';
   for (const name of views) byId(`${name}-view`).hidden = name !== active;
   for (const link of document.querySelectorAll('[data-view]')) {
@@ -698,4 +700,5 @@ async function init() {
   }
 }
 
+setupFrontPage(brief);
 init();
