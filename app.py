@@ -1,8 +1,10 @@
 """Run the local dataset workspace."""
 
 import argparse
+import io
 import json
 import re
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from shutil import copyfileobj
 from threading import Lock
@@ -106,13 +108,13 @@ class Workspace(BaseHTTPRequestHandler):
                     }
             self.send_json(200, summary)
             return
-        match = re.fullmatch(r"/download/(\d{8}-[a-f0-9]{12})/(dataset\.jsonl|preview\.jsonl|manifest\.json|dataset\.zip|creem_receipt\.json)", path)
+        match = re.fullmatch(r"/download/(\d{8}-[a-f0-9]{12})/(dataset\.jsonl|preview\.jsonl|preview\.zip|manifest\.json|dataset\.zip|creem_receipt\.json)", path)
         if match:
             run_id, filename = match.groups()
             if filename in {"dataset.jsonl", "dataset.zip"} and not creem_billing.is_build_paid(run_id):
                 self.send_json(402, {"error": "Complete Creem checkout to unlock and download the full dataset."})
                 return
-            if filename == "preview.jsonl":
+            if filename in {"preview.jsonl", "preview.zip"}:
                 source_file = OUTPUTS / run_id / "dataset.jsonl"
                 manifest_file = OUTPUTS / run_id / "manifest.json"
                 if not source_file.is_file() or not manifest_file.is_file():
@@ -121,15 +123,41 @@ class Workspace(BaseHTTPRequestHandler):
                 total_rows = int(json.loads(manifest_file.read_text(encoding="utf-8")).get("rows", 0))
                 cap = creem_billing.free_preview_limit(total_rows)
                 with source_file.open(encoding="utf-8") as handle:
-                    sample_bytes = "".join(line for _, line in zip(range(cap), handle)).encode("utf-8")
+                    sample_lines = [line for _, line in zip(range(cap), handle)]
+                sample_bytes = "".join(sample_lines).encode("utf-8")
+                if filename == "preview.jsonl":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Content-Length", str(len(sample_bytes)))
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Disposition", 'attachment; filename="preview.jsonl"')
+                    self.end_headers()
+                    self.wfile.write(sample_bytes)
+                    return
+                buffer = io.BytesIO()
+                images_root = (OUTPUTS / run_id / "images").resolve()
+                with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("preview.jsonl", sample_bytes)
+                    for line in sample_lines:
+                        try:
+                            row_obj = json.loads(line)
+                        except ValueError:
+                            continue
+                        rel_img = row_obj.get("image")
+                        if isinstance(rel_img, str) and rel_img.startswith("images/"):
+                            candidate = (OUTPUTS / run_id / rel_img).resolve()
+                            if candidate.parent == images_root and candidate.is_file():
+                                archive.write(candidate, rel_img)
+                zip_bytes = buffer.getvalue()
                 self.send_response(200)
-                self.send_header("Content-Type", "application/x-ndjson")
-                self.send_header("Content-Length", str(len(sample_bytes)))
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(zip_bytes)))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Disposition", 'attachment; filename="preview.jsonl"')
+                self.send_header("Content-Disposition", 'attachment; filename="preview.zip"')
                 self.end_headers()
-                self.wfile.write(sample_bytes)
+                self.wfile.write(zip_bytes)
                 return
             content_type = {
                 "dataset.jsonl": "application/x-ndjson",
@@ -139,9 +167,16 @@ class Workspace(BaseHTTPRequestHandler):
             }[filename]
             self.send_file(OUTPUTS / run_id / filename, content_type, attachment=True)
             return
-        match = re.fullmatch(r"/image/(\d{8}-[a-f0-9]{12})/(row-\d{4,6}\.(?:jpg|png))", path)
+        match = re.fullmatch(r"/image/(\d{8}-[a-f0-9]{12})/(row-(\d{4,6})\.(?:jpg|png))", path)
         if match:
-            run_id, filename = match.groups()
+            run_id, filename, row_num_str = match.groups()
+            if not creem_billing.is_build_paid(run_id):
+                manifest_file = OUTPUTS / run_id / "manifest.json"
+                if manifest_file.is_file():
+                    total_rows = int(json.loads(manifest_file.read_text(encoding="utf-8")).get("rows", 0))
+                    if int(row_num_str) > creem_billing.free_preview_limit(total_rows):
+                        self.send_json(402, {"error": "Complete Creem checkout to unlock images beyond the free preview."})
+                        return
             content_type = "image/png" if filename.endswith(".png") else "image/jpeg"
             self.send_file(OUTPUTS / run_id / "images" / filename, content_type)
             return

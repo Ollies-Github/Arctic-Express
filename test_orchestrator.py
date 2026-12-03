@@ -1,0 +1,327 @@
+import io
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import app as workspace_app
+import creem_billing
+import model_compiler
+import orchestrator
+
+
+class OrchestratorTests(unittest.TestCase):
+    def test_multi_source_row_and_number_grounding(self):
+        """Claude combines two different Keenable sources into one verified row; ungrounded numbers are nulled."""
+        turns = iter([
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t1",
+                        "name": "set_plan",
+                        "input": {
+                            "task_type": "classification",
+                            "goal": "Predict energy drink from heart rate response",
+                            "reasoning": "Combine drink caffeine profiles with clinical heart rate trials.",
+                            "include_images": False,
+                            "needs_bridge_join": True,
+                            "bridge_field": "caffeine_mg",
+                            "columns": [
+                                {"name": "energy_drink", "kind": "text", "description": "Drink brand"},
+                                {"name": "caffeine_mg", "kind": "number", "unit": "mg", "description": "Caffeine per serving"},
+                                {"name": "hr_change_bpm", "kind": "number", "unit": "bpm", "description": "Heart rate change"},
+                                {"name": "fake_metric", "kind": "number", "unit": "x", "description": "Hallucinated number"},
+                            ],
+                        },
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "t2",
+                        "name": "keenable_search",
+                        "input": {"query": "Red Bull caffeine content mg", "objective": "Find drink caffeine table"},
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "t3",
+                        "name": "keenable_search",
+                        "input": {"query": "energy drink 80 mg caffeine heart rate bpm clinical trial", "objective": "Find HR trial"},
+                    },
+                ]
+            },
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t4",
+                        "name": "keenable_fetch",
+                        "input": {
+                            "urls": ["https://example.org/drinks", "https://pmc.ncbi.nlm.nih.gov/articles/PMC12345"],
+                            "focus_terms": ["caffeine", "mg", "bpm"],
+                        },
+                    }
+                ]
+            },
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t5",
+                        "name": "commit_rows",
+                        "input": {
+                            "rows": [
+                                {
+                                    "label": "Red Bull 250 mL",
+                                    "data": {
+                                        "energy_drink": "Red Bull",
+                                        "caffeine_mg": 80,
+                                        "hr_change_bpm": 5.2,
+                                        "fake_metric": 9999,
+                                    },
+                                    "citations": [
+                                        {
+                                            "evidence_id": "E1",
+                                            "quote": "A standard 250 mL can of Red Bull contains 80 mg of caffeine.",
+                                            "fields": ["energy_drink", "caffeine_mg"],
+                                        },
+                                        {
+                                            "evidence_id": "E2",
+                                            "quote": "Consumption of an 80 mg caffeine energy drink increased heart rate by 5.2 bpm.",
+                                            "fields": ["hr_change_bpm", "fake_metric"],
+                                        },
+                                    ],
+                                },
+                                {
+                                    "label": "Bad Quote Row",
+                                    "data": {"energy_drink": "Bogus", "caffeine_mg": 100},
+                                    "citations": [
+                                        {
+                                            "evidence_id": "E1",
+                                            "quote": "This quote definitely does not exist anywhere in the fetched text.",
+                                            "fields": ["energy_drink", "caffeine_mg"],
+                                        }
+                                    ],
+                                },
+                            ]
+                        },
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "t6",
+                        "name": "finish_dataset",
+                        "input": {"summary": "Compiled 1 multi-source verified row."},
+                    },
+                ]
+            },
+        ])
+
+        fetch_calls = []
+
+        def fake_search(query, **kwargs):
+            if "Red Bull" in query:
+                return [{"url": "https://example.org/drinks", "title": "Drink Nutrition", "snippet": "Red Bull 80 mg"}]
+            return [{"url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12345", "title": "PMC HR Trial", "snippet": "5.2 bpm"}]
+
+        def fake_fetch(urls, **kwargs):
+            fetch_calls.append(list(urls))
+            return [
+                {
+                    "url": "https://example.org/drinks",
+                    "title": "Drink Nutrition",
+                    "content": ("A standard 250 mL can of Red Bull contains 80 mg of caffeine and 1000 mg taurine. " * 4),
+                },
+                {
+                    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12345",
+                    "title": "PMC HR Trial",
+                    "content": ("In healthy volunteers, consumption of an 80 mg caffeine energy drink increased heart rate by 5.2 bpm at 60 minutes. " * 4),
+                },
+            ]
+
+        committed = []
+        state = orchestrator.run_orchestrator(
+            brief="Predict energy drink from heart rate",
+            target_rows=3,
+            call_claude_tools=lambda sys, msgs, tools: next(turns),
+            keenable_search_fn=fake_search,
+            keenable_fetch_fn=fake_fetch,
+            read_image_api=lambda u: None,
+            read_image_bytes=lambda u: b"",
+            ask_vision=lambda *a, **k: {"best_index": None, "reason": "unused"},
+            create_monitor_fn=lambda **k: {"id": "mon_1", **k},
+            emit=lambda *a, **k: None,
+            save_photo_fn=lambda rid, data, ext: f"images/{rid}.{ext}",
+            on_row_committed=committed.append,
+        )
+
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(state["rejected"], 1)
+        row = committed[0]
+        self.assertEqual(row["data"]["caffeine_mg"], 80)
+        self.assertEqual(row["data"]["hr_change_bpm"], 5.2)
+        # Hallucinated number must be nulled by deterministic grounding check.
+        self.assertIsNone(row["data"]["fake_metric"])
+        # Multi-source field attribution preserved.
+        self.assertEqual(row["field_sources"]["caffeine_mg"]["url"], "https://example.org/drinks")
+        self.assertEqual(row["field_sources"]["hr_change_bpm"]["url"], "https://pmc.ncbi.nlm.nih.gov/articles/PMC12345")
+        self.assertEqual(len(row["references"]), 2)
+        self.assertEqual(len(fetch_calls), 1)
+
+    def test_pure_photo_row_and_monitor_tool(self):
+        """Orchestrator supports pure labeled-photo rows without text citations and Keenable monitor creation."""
+        turns = iter([
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "p1",
+                        "name": "set_plan",
+                        "input": {
+                            "task_type": "image_classification",
+                            "goal": "Labeled dog photos",
+                            "reasoning": "Collect verified open photos of dogs.",
+                            "include_images": True,
+                            "needs_bridge_join": False,
+                            "columns": [],
+                        },
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "p2",
+                        "name": "find_verified_photo",
+                        "input": {"entity_name": "Golden Retriever", "visual_subject": "dog"},
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "p3",
+                        "name": "create_keenable_monitor",
+                        "input": {"name": "Dog updates", "query": "golden retriever dataset", "every": "7d"},
+                    },
+                ]
+            },
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "p4",
+                        "name": "commit_rows",
+                        "input": {
+                            "rows": [
+                                {
+                                    "label": "Golden Retriever",
+                                    "data": {},
+                                    "citations": [],
+                                    "photo_id": "P1",
+                                }
+                            ]
+                        },
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "p5",
+                        "name": "finish_dataset",
+                        "input": {"summary": "1 verified dog photo."},
+                    },
+                ]
+            },
+        ])
+
+        fake_photo = (
+            {
+                "width": 800,
+                "height": 600,
+                "sha256": "abc123",
+                "image_reference": {
+                    "provider": "Wikimedia Commons",
+                    "url": "https://commons.wikimedia.org/wiki/File:Dog.jpg",
+                    "image_url": "https://upload.wikimedia.org/dog.jpg",
+                    "license": "CC BY 4.0",
+                },
+            },
+            b"\xff\xd8\xffFAKEJPG",
+            "jpg",
+        )
+        saved_photos = []
+        committed = []
+
+        with patch.object(model_compiler, "find_entity_photo", return_value=fake_photo):
+            state = orchestrator.run_orchestrator(
+                brief="Photos of dogs, keep updated weekly",
+                target_rows=1,
+                call_claude_tools=lambda sys, msgs, tools: next(turns),
+                keenable_search_fn=lambda *a, **k: [],
+                keenable_fetch_fn=lambda *a, **k: [],
+                read_image_api=lambda u: None,
+                read_image_bytes=lambda u: b"",
+                ask_vision=lambda *a, **k: {"best_index": 0, "reason": "ok"},
+                create_monitor_fn=lambda **k: {"id": "mon_dog", "status": "active", **k},
+                emit=lambda *a, **k: None,
+                save_photo_fn=lambda rid, data, ext: (saved_photos.append((rid, ext)), f"images/{rid}.{ext}")[1],
+                on_row_committed=committed.append,
+            )
+
+        self.assertTrue(state["has_images"])
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(committed[0]["image"], "images/row-0001.jpg")
+        self.assertEqual(committed[0]["labels"], ["Golden Retriever"])
+        self.assertEqual(committed[0]["image_reference"]["image_url"], "https://upload.wikimedia.org/dog.jpg")
+        self.assertEqual(len(state["monitors"]), 1)
+        self.assertEqual(state["monitors"][0]["id"], "mon_dog")
+
+    def test_preview_zip_bundles_only_free_preview_images(self):
+        """preview.zip bundles preview.jsonl + ONLY the free-preview image files, never locked rows."""
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp)
+            run_id = "20261203-abcdef123456"
+            run_dir = outputs / run_id
+            img_dir = run_dir / "images"
+            img_dir.mkdir(parents=True)
+            rows = []
+            for i in range(1, 6):
+                (img_dir / f"row-{i:04d}.jpg").write_bytes(f"JPG-{i}".encode())
+                rows.append({"id": f"row-{i:04d}", "image": f"images/row-{i:04d}.jpg", "data": {"n": i}})
+            (run_dir / "dataset.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            (run_dir / "manifest.json").write_text(json.dumps({"id": run_id, "rows": 5, "download_filename": "dataset.zip"}), encoding="utf-8")
+
+            # Verify free preview cap for 5 rows is 2
+            self.assertEqual(creem_billing.free_preview_limit(5), 2)
+
+            # Simulate HTTP GET /download/<run_id>/preview.zip and /image/<run_id>/row-0003.jpg via handler helper
+            from http.server import ThreadingHTTPServer
+            from threading import Thread
+            from urllib.error import HTTPError
+            from urllib.request import urlopen
+
+            with patch.object(workspace_app, "OUTPUTS", outputs), patch.object(creem_billing, "OUTPUTS", outputs):
+                server = ThreadingHTTPServer(("127.0.0.1", 0), workspace_app.Workspace)
+                port = server.server_address[1]
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    # Preview ZIP contains preview.jsonl (2 lines) + row-0001.jpg + row-0002.jpg ONLY
+                    with urlopen(f"http://127.0.0.1:{port}/download/{run_id}/preview.zip") as resp:
+                        self.assertEqual(resp.status, 200)
+                        raw_zip = resp.read()
+                    with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+                        names = sorted(zf.namelist())
+                        self.assertEqual(names, ["images/row-0001.jpg", "images/row-0002.jpg", "preview.jsonl"])
+                        preview_lines = zf.read("preview.jsonl").decode().strip().splitlines()
+                        self.assertEqual(len(preview_lines), 2)
+
+                    # Preview row image loads cleanly (200)
+                    with urlopen(f"http://127.0.0.1:{port}/image/{run_id}/row-0001.jpg") as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.read(), b"JPG-1")
+
+                    # Locked row image returns 402 before Creem unlock
+                    with self.assertRaises(HTTPError) as ctx:
+                        urlopen(f"http://127.0.0.1:{port}/image/{run_id}/row-0003.jpg")
+                    self.assertEqual(ctx.exception.code, 402)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

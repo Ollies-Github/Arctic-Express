@@ -8,6 +8,8 @@ import itertools
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -29,6 +31,7 @@ import dataset_catalog
 import image_datasets
 import caffeine_records
 import model_compiler
+import orchestrator
 import record_enrichment
 
 ROOT = Path(__file__).resolve().parent
@@ -90,14 +93,18 @@ class Spend:
     provider: str
     limit: Decimal
     spent: Decimal = Decimal(0)
+    lock: Lock = field(default_factory=Lock, repr=False)
 
     def check(self, cost: Decimal):
-        if self.spent + cost > self.limit:
-            raise BudgetLimit(self.provider)
+        with self.lock:
+            if self.spent + cost > self.limit:
+                raise BudgetLimit(self.provider)
 
     def charge(self, cost: Decimal):
-        self.check(cost)
-        self.spent += cost
+        with self.lock:
+            if self.spent + cost > self.limit:
+                raise BudgetLimit(self.provider)
+            self.spent += cost
 
 
 @dataclass
@@ -108,7 +115,6 @@ class KeenableSpend(Spend):
     allowance_usd: Decimal = Decimal(0)
     prepaid_usd: Decimal = Decimal(0)
     missing_receipts: int = 0
-    lock: Lock = field(default_factory=Lock, repr=False)
 
     def start_request(self, method, pages):
         with self.lock:
@@ -152,10 +158,11 @@ class ClaudeSpend(Spend):
     on_update: Callable = lambda: None
 
     def record(self, usage, cost):
-        self.calls += 1
-        for name in self.tokens:
-            self.tokens[name] += usage.get(name, 0)
-        self.spent += cost
+        with self.lock:
+            self.calls += 1
+            for name in self.tokens:
+                self.tokens[name] += usage.get(name, 0)
+            self.spent += cost
         self.on_update()
 
 
@@ -639,6 +646,37 @@ def model_json(system: str, user_text: str | list, schema: dict, max_tokens: int
         return json.loads(text), usage
     except (KeyError, StopIteration, ValueError) as error:
         raise BuildError("Claude returned no usable dataset rows.") from error
+
+
+def model_tools(system: str, messages: list, tools: list, max_tokens: int, key: str, spend: ClaudeSpend) -> dict:
+    """Call Anthropic Messages API with tool definitions for autonomous orchestration."""
+    input_rate, output_rate = MODEL_PRICES[MODEL]
+    approx_bytes = (
+        len(system.encode())
+        + len(json.dumps(tools).encode())
+        + len(json.dumps(messages, ensure_ascii=False).encode())
+    )
+    est_input_tokens = approx_bytes // 3 + 500
+    spend.check((input_rate * est_input_tokens + output_rate * max_tokens) / 1_000_000)
+    thinking = {"thinking": {"type": "disabled"}} if MODEL == "claude-haiku-5-5" else {}
+    response = api(
+        "https://api.anthropic.com/v1/messages",
+        "Claude",
+        headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+        payload={
+            "model": MODEL,
+            "max_tokens": max_tokens,
+            **thinking,
+            "system": system,
+            "tools": tools,
+            "messages": messages,
+        },
+        timeout=120,
+    )
+    usage = response.get("usage", {})
+    cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
+    spend.record(usage, cost)
+    return response
 
 
 def select_existing(brief: str, candidates: list[dict], key: str, spend: Spend, columns=None):
@@ -1426,6 +1464,290 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
     return manifest
 
 
+def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous=None):
+    """Autonomous Claude-orchestrated dataset builder: Claude decides searches, joins, photos, and monitors."""
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:12]
+    OUTPUTS.mkdir(exist_ok=True)
+    stop_reason = "sources_exhausted"
+    budget_provider = None
+
+    def receipt():
+        return {
+            "keenable_usage": keenable_spend.receipt(),
+            "claude_calls": claude_spend.calls,
+            "claude_usage": claude_spend.tokens.copy(),
+            "estimated_api_costs_usd": {
+                "keenable": str(keenable_spend.spent),
+                "claude": str(claude_spend.spent),
+            },
+        }
+
+    def call_claude_tools(system, messages, tools):
+        return model_tools(system, messages, tools, 4096, key, claude_spend)
+
+    def ask_vision(system, content, schema, max_tokens):
+        result, _ = model_json(system, content, schema, max_tokens, key, claude_spend)
+        return result
+
+    def read_image_api(url):
+        try:
+            return json.loads(request(url, timeout=12))
+        except (HTTPError, URLError, TimeoutError, ValueError, BuildError):
+            return None
+
+    def read_image_bytes(url):
+        try:
+            return request(url, timeout=9, limit=2_400_000, publisher_redirects=True)
+        except (HTTPError, URLError, TimeoutError, BuildError):
+            return b""
+
+    def keenable_search_fn(query, *, objective="", cap=10, site=None, query_time=None, acquired_after=None):
+        emit("search", query=query)
+        using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
+        if using_key:
+            keenable_spend.charge(SEARCH_PRICE)
+        payload = {"query": query, "max_results": cap, "disable_cards": True}
+        if using_key and objective:
+            payload["objective"] = objective
+        if site:
+            payload["site"] = site
+        if query_time:
+            payload["query_time"] = query_time
+        if acquired_after:
+            payload["acquired_after"] = acquired_after
+        try:
+            response = keenable("search", payload, keenable_spend)
+        except BuildError as error:
+            emit("source_warning", message=str(error))
+            return []
+        hits = []
+        for item in response.get("results", []):
+            url = canonical_url(item.get("url", ""))
+            if url:
+                entry = {"url": url, "title": item.get("title") or url, "snippet": item.get("snippet") or ""}
+                if item.get("published_at"):
+                    entry["published_at"] = item["published_at"]
+                hits.append(entry)
+        emit("search_complete", matches=len(response.get("results", [])), selected=len(hits))
+        return hits
+
+    def keenable_fetch_fn(urls, *, max_chars=22000):
+        using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
+        batch_size = AUTHENTICATED_FETCH_BATCH if using_key else PUBLIC_FETCH_BATCH
+        pages = []
+        for start in range(0, len(urls), batch_size):
+            batch = urls[start:start + batch_size]
+            if using_key:
+                keenable_spend.charge(FETCH_PRICE * len(batch))
+            emit("fetch", count=len(batch))
+            payload = {"urls": batch, "content": {"max_chars": max_chars}}
+            try:
+                retrieved = keenable("fetch", payload, keenable_spend).get("results", [])
+            except BuildError as error:
+                emit("source_warning", message=str(error))
+                continue
+            available = sum(bool(item.get("content")) for item in retrieved)
+            emit("fetch_complete", available=available, count=len(batch))
+            pages.extend(item for item in retrieved if item.get("url") and item.get("content"))
+        return pages
+
+    def create_monitor_fn(*, name, query, every="1d"):
+        cli = shutil.which("keenable") or str(Path.home() / ".cargo" / "bin" / "keenable")
+        if not Path(cli).is_file():
+            return {"error": "keenable CLI not installed on server"}
+        cmd = [cli, "monitors", "create", query, "--name", name[:80], "--every", every, "--json"]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False)
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"error": str(error)}
+        if proc.returncode != 0:
+            return {"error": (proc.stderr or proc.stdout or "Monitor creation failed")[:240]}
+        try:
+            parsed = json.loads(proc.stdout)
+        except ValueError:
+            parsed = {"raw": proc.stdout[:240]}
+        mon_summary = {
+            "id": parsed.get("id") or parsed.get("monitor_id"),
+            "name": parsed.get("name") or name,
+            "query": query,
+            "every": every,
+            "status": parsed.get("status") or "active",
+        }
+        emit("monitor_created", monitor=mon_summary)
+        return mon_summary
+
+    all_rows = []
+    reused_count = 0
+    prior_sources = []
+    prior_plan = None
+    existing_labels = []
+    has_images = False
+    orch_state = {
+        "plan": None,
+        "rows": [],
+        "rejected": 0,
+        "summary": "",
+        "has_images": False,
+        "monitors": [],
+        "sources": [],
+        "turns": 0,
+    }
+
+    with tempfile.TemporaryDirectory(dir=OUTPUTS) as staging:
+        directory = Path(staging) / run_id
+        directory.mkdir()
+        assets_dir = directory / "images"
+        assets_dir.mkdir()
+
+        def save_photo_fn(row_id: str, payload: bytes, ext: str) -> str:
+            nonlocal has_images
+            filename = f"{row_id}.{ext}"
+            (assets_dir / filename).write_bytes(payload)
+            has_images = True
+            return f"images/{filename}"
+
+        with (directory / "dataset.jsonl").open("w", encoding="utf-8") as export:
+            if previous is not None:
+                prior_manifest = json.loads((previous / "manifest.json").read_text(encoding="utf-8"))
+                prior_sources = list(prior_manifest.get("sources") or [])
+                prior_plan = prior_manifest.get("model_plan")
+                if prior_plan:
+                    emit("model_plan", plan=prior_plan)
+                for old_row in reusable_rows(previous):
+                    if len(all_rows) >= count:
+                        break
+                    row_copy = dict(old_row)
+                    new_id = f"row-{len(all_rows) + 1:04d}"
+                    row_copy["id"] = new_id
+                    if row_copy.get("image"):
+                        old_img = previous / row_copy["image"]
+                        if old_img.is_file():
+                            ext = old_img.suffix.lstrip(".") or "jpg"
+                            new_rel = save_photo_fn(new_id, old_img.read_bytes(), ext)
+                            row_copy["image"] = new_rel
+                    all_rows.append(row_copy)
+                    reused_count += 1
+                    lbl = (row_copy.get("labels") or [None])[0]
+                    if not lbl and isinstance(row_copy.get("data"), dict):
+                        lbl = next((str(v) for v in row_copy["data"].values() if isinstance(v, str) and v.strip()), None)
+                    if lbl:
+                        existing_labels.append(str(lbl))
+                    export.write(json.dumps(row_copy, ensure_ascii=False) + "\n")
+                    emit("row", row=row_copy)
+                export.flush()
+
+            remaining_needed = count - len(all_rows)
+            if remaining_needed > 0:
+                emit("requirements", status="planning")
+
+                def on_row_committed(row):
+                    all_rows.append(row)
+                    export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    export.flush()
+                    emit("row", row=row)
+
+                try:
+                    orch_state = orchestrator.run_orchestrator(
+                        brief=brief,
+                        target_rows=remaining_needed,
+                        call_claude_tools=call_claude_tools,
+                        keenable_search_fn=keenable_search_fn,
+                        keenable_fetch_fn=keenable_fetch_fn,
+                        read_image_api=read_image_api,
+                        read_image_bytes=read_image_bytes,
+                        ask_vision=ask_vision,
+                        create_monitor_fn=create_monitor_fn,
+                        emit=emit,
+                        save_photo_fn=save_photo_fn,
+                        on_row_committed=on_row_committed,
+                        row_id_offset=reused_count,
+                        existing_labels=existing_labels,
+                    )
+                    if orch_state.get("has_images"):
+                        has_images = True
+                    if len(all_rows) >= count:
+                        stop_reason = "target_reached"
+                except BudgetLimit as error:
+                    emit("usage", **receipt())
+                    if not all_rows:
+                        raise
+                    stop_reason = "budget_reached"
+                    budget_provider = error.provider
+                except BuildError as error:
+                    emit("usage", **receipt())
+                    if not all_rows:
+                        raise
+                    stop_reason = "provider_error"
+                    emit("source_warning", message=str(error))
+            else:
+                stop_reason = "target_reached"
+
+        if not all_rows:
+            emit("usage", **receipt())
+            raise BuildError("Claude could not verify any source-grounded rows for this brief. Try refining the request or increasing the budget.")
+
+        merged_sources = []
+        seen_src_urls = set()
+        for src in (*prior_sources, *(orch_state.get("sources") or [])):
+            url = src.get("url")
+            if url and url not in seen_src_urls:
+                seen_src_urls.add(url)
+                merged_sources.append(src)
+
+        multi_source_rows = sum(
+            1 for r in all_rows
+            if len({fs.get("url") for fs in (r.get("field_sources") or {}).values() if isinstance(fs, dict) and fs.get("url")}) > 1
+        )
+        has_structured_data = any(isinstance(r.get("data"), dict) and r["data"] for r in all_rows)
+        row_type = (
+            "multimodal_records" if (has_images and has_structured_data)
+            else ("image" if has_images else "orchestrated_records")
+        )
+        plan_obj = orch_state.get("plan") or prior_plan
+        manifest = {
+            "id": run_id,
+            "brief": brief,
+            "message": message,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "model": MODEL,
+            "years": [],
+            "requested_rows": count,
+            "rows": len(all_rows),
+            "rejected_rows": orch_state.get("rejected", 0),
+            **receipt(),
+            "sources": merged_sources,
+            "stop_reason": stop_reason,
+            "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
+            "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),
+            "api_budgets_usd": {"keenable": str(keenable_spend.limit), "claude": str(claude_spend.limit)},
+            "budget_provider": budget_provider,
+            "row_type": row_type,
+            **({"download_filename": "dataset.zip"} if has_images else {}),
+            "imported_rows": 0,
+            "reused_rows": reused_count,
+            "generated_rows": len(all_rows) - reused_count,
+            "enriched_rows": multi_source_rows,
+            "previous_build_id": previous.name if previous else None,
+            "duration_seconds": round(time.monotonic() - started, 2),
+            "model_plan": plan_obj,
+            "orchestrator_turns": orch_state.get("turns", 0),
+            "orchestrator_summary": orch_state.get("summary") or "",
+            "monitors": orch_state.get("monitors") or [],
+            "date_basis": "current",
+        }
+        (directory / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        if has_images:
+            with zipfile.ZipFile(directory / "dataset.zip", "w") as archive:
+                for path in (directory / "dataset.jsonl", directory / "manifest.json", *sorted(assets_dir.iterdir())):
+                    archive.write(path, path.relative_to(directory))
+        else:
+            assets_dir.rmdir()
+        directory.rename(OUTPUTS / run_id)
+    return manifest
+
+
 def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, *,
           keenable_budget=None, claude_budget=None, previous_build_id=None, source_urls=()) -> dict:
     started = time.monotonic()
@@ -1471,24 +1793,12 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         key = credential("ANTHROPIC_API_KEY", "anthropic-key")
         if not key:
             raise BuildError("Set ANTHROPIC_API_KEY on the server to enable generation.")
-    if (
-        not recipe
-        and image_datasets.wants_images(brief)
-        and not model_compiler.needs_model_compiler(brief)
-    ):
-        return build_images(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous)
+    if not recipe and not (filter_only and previous) and not dataset_catalog.dataset_ids(brief):
+        return build_orchestrated(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous)
     years = detect_years(brief)
     posts = is_tweet_prompt(brief)
     if years and (years[0] < 1990 or years[-1] > datetime.now(timezone.utc).year):
         raise BuildError("Compare years from 1990 through the current year.")
-    if (
-        not recipe
-        and not posts
-        and not filter_only
-        and not dataset_catalog.dataset_ids(brief)
-        and model_compiler.needs_model_compiler(brief)
-    ):
-        return build_for_model(brief, message, count, key, keenable_spend, claude_spend, emit, started, years)
     from_archive = bool(years and domain_for(brief) == CORPORA["gdal"])
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:12]
     OUTPUTS.mkdir(exist_ok=True)

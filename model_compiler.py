@@ -846,7 +846,7 @@ def find_entity_photo(
         "width": width,
         "height": height,
         "sha256": digest,
-        "image_reference": picture.reference,
+        "image_reference": {**picture.reference, "image_url": picture.url},
     }
     return meta, payload, ext
 

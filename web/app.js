@@ -213,10 +213,10 @@ function renderModelPlan(plan) {
   }
   modelPlanBox.replaceChildren();
   const modeLabel = plan.needs_bridge_join && plan.join_strategy?.bridge_field
-    ? `2-table bridge join on ${plan.join_strategy.bridge_field}`
-    : (plan.include_images ? 'Multimodal photo + structured attributes' : 'Direct structured compilation');
-  const photoSuffix = plan.include_images && plan.needs_bridge_join ? ' + entity photos' : '';
-  modelPlanBox.append(element('h3', `Model Plan · ${plan.task_type} (${modeLabel}${photoSuffix})`));
+    ? `Multi-source synthesis on ${plan.join_strategy.bridge_field}`
+    : (plan.include_images ? 'Multimodal photo + structured attributes' : 'Autonomous Claude orchestration');
+  const photoSuffix = plan.include_images && plan.needs_bridge_join ? ' + verified photos' : '';
+  modelPlanBox.append(element('h3', `Orchestrator Plan · ${plan.task_type} (${modeLabel}${photoSuffix})`));
   if (plan.reasoning) modelPlanBox.append(element('p', plan.reasoning));
   const list = element('ul');
   for (const table of plan.tables) {
@@ -239,7 +239,8 @@ function updatePaywallUI({id, totalRows, shownRows, lockedRows, unlocked, receip
   const filename = downloadFilename || 'dataset.jsonl';
   const isZip = filename === 'dataset.zip';
   manifestLink.href = `/download/${id}/manifest.json`;
-  previewLink.href = `/download/${id}/preview.jsonl`;
+  previewLink.href = isZip ? `/download/${id}/preview.zip` : `/download/${id}/preview.jsonl`;
+  previewLink.textContent = isZip ? 'Download free preview ZIP' : 'Download free preview JSONL';
   datasetLink.href = `/download/${id}/${filename}`;
   downloads.hidden = false;
   hydratePreviewImages(id);
@@ -534,6 +535,16 @@ function renderRow(row) {
 
 function renderEvent(data) {
   switch (data.event) {
+    case 'orchestrator_step':
+      selectStage(data.rows > 0 ? 'validate' : 'search');
+      activity.textContent = `Claude orchestrating research (step ${data.turn}/${data.max_turns}, ${data.rows}/${data.target} rows verified)…`;
+      break;
+    case 'orchestrator_tools':
+      activity.textContent = `Claude running ${(data.tools || []).join(', ')}…`;
+      break;
+    case 'monitor_created':
+      activity.textContent = `Created live Keenable monitor: ${data.monitor?.name || 'active'}.`;
+      break;
     case 'model_plan':
       selectStage('search');
       renderModelPlan(data.plan);
