@@ -1,17 +1,74 @@
 import json
 import tempfile
 import unittest
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import atlas_recipes
+import daily_observations
 import dataset_builder as builder
 import dataset_catalog
 import page_analysis
 
 
 class DatasetChatTests(unittest.TestCase):
+    def test_follow_up_requires_evidence_for_new_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp)
+            previous = outputs / "20261203-0123456789ab"
+            previous.mkdir()
+            base = "List products from local woodworking shops"
+            (previous / "manifest.json").write_text(json.dumps({"brief": base, "rows": 1}))
+            (previous / "dataset.jsonl").write_text(json.dumps({
+                "data": {"product": "Oak stool"}, "reference": {"url": "https://example.com/stool"},
+            }) + "\n")
+            plan = {
+                "operation": "records", "source_mode": "discover", "result_limit": 0,
+                "entity": "product", "seed_brief": base, "source_queries": [],
+                "required_fields": [{"name": "rating", "kind": "retailer_rating", "aliases": []}],
+            }
+            with patch.object(builder, "OUTPUTS", outputs), patch.object(
+                builder, "credential", return_value="fixture"
+            ), patch.object(builder.record_enrichment, "plan_request", return_value=plan) as planner, patch.object(
+                builder, "select_existing", return_value=({0}, None, None)
+            ), patch.object(builder.record_enrichment.Enricher, "enrich") as enrich:
+                with self.assertRaisesRegex(builder.BuildError, "Missing: rating"):
+                    builder.build("Add verified ratings for each product", 1, previous_build_id=previous.name)
+            self.assertIn("Add verified ratings for each product", planner.call_args.args[0])
+            self.assertEqual(enrich.call_args.args[0][0]["data"]["product"], "Oak stool")
+            self.assertEqual(list(outputs.iterdir()), [previous])
+
+    def test_daily_rail_weather_joins_by_local_date_and_counts_unique_passenger_journeys(self):
+        prompt = "create a dataset with trains per day, and average rainfall in helsinki for the last 2 weeks"
+        self.assertEqual(daily_observations.requested_days(prompt), 14)
+        self.assertIsNone(daily_observations.requested_days(prompt.replace("helsinki", "London")))
+
+        def download(url, **options):
+            if url.startswith(daily_observations.RAIL_URL):
+                stop = {"stationShortCode": "HKI", "commercialStop": True, "actualTime": "2026-10-24T21:10:00Z"}
+                trains = [{"departureDate": "2026-10-24", "trainNumber": 10, "trainCategory": "Commuter",
+                           "timeTableRows": [stop, stop]},
+                          {"departureDate": "2026-10-24", "trainNumber": 11, "trainCategory": "Cargo",
+                           "timeTableRows": [stop]}]
+                return json.dumps(trains).encode()
+            query = parse_qs(urlsplit(url).query)
+            start = datetime.fromisoformat(query["starttime"][0])
+            end = datetime.fromisoformat(query["endtime"][0])
+            hours = int((end - start) / timedelta(hours=1)) + 1
+            self.assertEqual(hours, 25)
+            elements = "".join(
+                f"<BsWfsElement><Time>{(start + timedelta(hours=h)).isoformat()}</Time>"
+                "<ParameterName>r_1h</ParameterName><ParameterValue>0.1</ParameterValue></BsWfsElement>"
+                for h in range(hours))
+            return f'<FeatureCollection xmlns="urn:test">{elements}</FeatureCollection>'.encode()
+
+        rows, _, summary = daily_observations.collect(1, download, lambda *a, **k: None, today=date(2026, 10, 26))
+        self.assertEqual(rows[0]["data"], {"date": "2026-10-25", "trains_per_day": 1, "rainfall_mm": 2.5})
+        self.assertEqual(summary["mean_daily_rainfall_mm"], 2.5)
+
     def test_export_removes_only_fields_without_populated_values(self):
         records = [
             {"data": {"absent": None, "mixed": None, "zero": 0, "flag": False, "text": ""}},

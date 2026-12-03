@@ -132,14 +132,15 @@
           <span id="status" class="status" aria-live="polite">Ready</span>
         </div>
         <div class="workspace-panel empty-stage" id="trace-empty">
-          <p>Run a build to see its sourcing plan and activity.</p>
+          <p>Run a build to see its stages and sources.</p>
           <a class="button secondary" href="#brief">Open plan</a>
         </div>
         <div class="workflow-body stage-content" id="trace-details" hidden>
           <dl class="metrics trace-metrics" aria-label="Build metrics">
             <div><dt>Exported rows</dt><dd id="metric-rows">—</dd></div>
             <div><dt>Rejected rows</dt><dd id="metric-rejected">—</dd></div>
-            <div><dt>Pages requested</dt><dd id="metric-pages">—</dd></div>
+            <div><dt>Keenable searches</dt><dd id="metric-searches">—</dd></div>
+            <div><dt>Keenable pages requested</dt><dd id="metric-pages">—</dd></div>
           </dl>
           <p class="notice" role="status" id="run-notice" hidden></p>
           <div class="trace-layout">
@@ -151,24 +152,9 @@
               <div class="tree-panel">
                 <div id="build-tree" class="binary-tree" aria-label="Build stage map"></div>
               </div>
-              <div class="plan-summary" id="plan-summary" hidden>
-                <h4>Derive’s plan</h4>
-                <p id="plan-summary-text"></p>
-              </div>
-              <div class="activity-panel">
-                <div class="activity-header">
-                  <h4 id="activity-heading">Activity</h4>
-                  <button type="button" class="button secondary" id="all-activity" hidden>Show all activity</button>
-                </div>
-                <ol id="stage-events" class="stage-events" aria-labelledby="activity-heading"></ol>
-              </div>
             </section>
           </div>
           <div class="build-actions">
-            <details class="usage-panel" id="usage-panel" hidden>
-              <summary>Provider usage</summary>
-              <p id="usage" class="section-description"></p>
-            </details>
             <a class="button secondary" id="inspect-dataset" href="#dataset" hidden>View dataset</a>
           </div>
         </div>
@@ -178,6 +164,8 @@
         <div class="workflow-heading">
           <h1 id="dataset-heading" tabindex="-1">Dataset</h1>
           <p id="counts">Validated records appear here after a build.</p>
+          <p id="coverage-summary" class="section-description" hidden></p>
+          <p id="observation-summary" hidden></p>
           <button id="refine" type="button" class="button secondary" hidden>Refine brief</button>
         </div>
         <div class="workspace-panel empty-stage" id="dataset-empty">

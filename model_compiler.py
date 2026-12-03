@@ -451,7 +451,7 @@ def number_grounded(
 ) -> bool:
     target = float(value)
     for num in numbers:
-        if abs(num - target) <= 1e-3 or abs(abs(num) - abs(target)) <= 1e-3:
+        if abs(num - target) <= 1e-3:
             return True
     # Verifiable percentage/rate derived directly from two counts (a, b) in the SAME cited passage (e.g. 40/46 -> 87.0%).
     if field_name and RATIO_FIELD_RE.search(field_name) and 0.0 <= target <= 100.0:

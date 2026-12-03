@@ -29,6 +29,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import atlas_recipes
 import dataset_catalog
+import daily_observations
 import image_datasets
 import caffeine_records
 import page_analysis
@@ -1266,7 +1267,7 @@ def resolve_follow_up(message, count, previous_build_id):
         return (updated if replacements else f"{base.rstrip('.')}. Use this subject: {topic}."), count, None, False
     if re.match(r"^(?:rename|reformat|format|drop|show|keep)\b", directive, re.I):
         return f"{base.rstrip('.')}. Format this dataset as follows: {directive}", previous["rows"], directory, True
-    if re.match(r"^(?:focus|include|exclude|remove|without|use the same|make it|more)\b", directive, re.I):
+    if re.match(r"^(?:add|focus|include|exclude|remove|without|use the same|make it|more)\b", directive, re.I):
         return f"{base.rstrip('.')}. Apply this requirement: {directive}", count, directory, False
     return message, count, None, False
 
@@ -1668,6 +1669,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
     OUTPUTS.mkdir(exist_ok=True)
     stop_reason = "sources_exhausted"
     budget_provider = None
+    daily_scope = None
 
     def receipt():
         return {
@@ -1690,6 +1692,22 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
     def ask_vision(system, content, schema, max_tokens):
         result, _ = model_json(system, content, schema, max_tokens, key, claude_spend, model=MODEL)
         return result
+
+    def plan_daily_join():
+        days = daily_observations.requested_days(brief) if previous is None else None
+        if not days:
+            return None
+        schema = {"type": "object", "additionalProperties": False,
+                  "properties": {"compatible": {"type": "boolean"}}, "required": ["compatible"]}
+        decision, _ = model_json(
+            "Decide whether the fixed data sources can answer this brief. They provide one row per completed "
+            "Helsinki local day containing unique passenger trains observed at Helsinki Central, and daily "
+            "precipitation from Helsinki Kaisaniemi. They also provide the mean over the complete days. "
+            "Accept Helsinki without a specified station. Decline any explicit instruction incompatible with "
+            "those sources, such as a different station, region-wide counts, only departures, or other fields.",
+            brief, schema, 100, key, claude_spend,
+        )
+        return days if decision["compatible"] else None
 
     def read_image_api(url):
         try:
@@ -1850,24 +1868,51 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
                     emit("row", row=row)
 
                 try:
-                    orch_state = orchestrator.run_orchestrator(
-                        brief=brief,
-                        target_rows=remaining_needed,
-                        call_claude_tools=call_claude_tools,
-                        keenable_search_fn=keenable_search_fn,
-                        keenable_fetch_fn=keenable_fetch_fn,
-                        read_image_api=read_image_api,
-                        read_image_bytes=read_image_bytes,
-                        ask_vision=ask_vision,
-                        create_monitor_fn=create_monitor_fn,
-                        emit=emit,
-                        save_photo_fn=save_photo_fn,
-                        on_row_committed=on_row_committed,
-                        extract_chunk_fn=extract_chunk_fn,
-                        row_id_offset=reused_count,
-                        existing_labels=existing_labels,
-                        observe_sources=keenable_spend.source_stats.see,
-                    )
+                    days = plan_daily_join()
+                    if days:
+                        fields = [{"name": "date", "kind": "text"},
+                                  {"name": "trains_per_day", "kind": "number"},
+                                  {"name": "rainfall_mm", "kind": "number", "unit": "mm"}]
+                        plan = {
+                            "target_variable": "Daily passenger trains and precipitation in Helsinki",
+                            "reasoning": "Count observed passenger trains at Helsinki Central and join measured Kaisaniemi precipitation by local date.",
+                            "tables": [{"name": "Helsinki daily observations", "entity_field": "date", "fields": fields}],
+                            "join_strategy": {"bridge_field": "date", "match_mode": "exact"},
+                        }
+                        emit("model_plan", plan=plan)
+                        emit("requirements", status="planned", fields=[field["name"] for field in fields])
+                        try:
+                            rows, refs, daily_scope = daily_observations.collect(days, request, emit)
+                        except (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, SyntaxError) as error:
+                            raise BuildError(f"The official rail or rainfall feed could not supply the requested dates ({error}).") from error
+                        if not rows:
+                            raise BuildError("Kaisaniemi had no complete precipitation days to join to the rail data.")
+                        count = min(count, days)
+                        emit("dataset_target", requested=count)
+                        emit("compiler_join", primary=days, secondary=daily_scope["complete_days"], rows=len(rows))
+                        for index, row in enumerate(rows[-count:], 1):
+                            on_row_committed({"id": f"row-{index:04d}", **row})
+                        keenable_spend.source_stats.see(*(ref["url"] for ref in refs))
+                        orch_state.update(plan=plan, sources=refs)
+                    else:
+                        orch_state = orchestrator.run_orchestrator(
+                            brief=brief,
+                            target_rows=remaining_needed,
+                            call_claude_tools=call_claude_tools,
+                            keenable_search_fn=keenable_search_fn,
+                            keenable_fetch_fn=keenable_fetch_fn,
+                            read_image_api=read_image_api,
+                            read_image_bytes=read_image_bytes,
+                            ask_vision=ask_vision,
+                            create_monitor_fn=create_monitor_fn,
+                            emit=emit,
+                            save_photo_fn=save_photo_fn,
+                            on_row_committed=on_row_committed,
+                            extract_chunk_fn=extract_chunk_fn,
+                            row_id_offset=reused_count,
+                            existing_labels=existing_labels,
+                            observe_sources=keenable_spend.source_stats.see,
+                        )
                     if orch_state.get("has_images"):
                         has_images = True
                     if len(all_rows) >= count:
@@ -1889,7 +1934,12 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
 
         if not all_rows:
             emit("usage", **receipt())
-            raise BuildError("Claude could not verify any source-grounded rows for this brief. Try refining the request or increasing the budget.")
+            if gaps := orch_state.get("missing_required_fields"):
+                missing = ", ".join(sorted(gaps))
+                raise BuildError(f"No rows had verified values for all required fields. Evidence gaps included {missing}.")
+            if orch_state.get("empty_stop"):
+                raise BuildError("The build stopped before collecting enough evidence to validate a row.")
+            raise BuildError("The sources did not support a verified row for this brief.")
 
         merged_sources = []
         seen_src_urls = set()
@@ -1915,7 +1965,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             "brief": brief,
             "message": message,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "model": ORCHESTRATOR_MODEL,
+            "model": MODEL if daily_scope else ORCHESTRATOR_MODEL,
             "worker_model": MODEL,
             "years": [],
             "requested_rows": count,
@@ -1933,15 +1983,17 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             **({"download_filename": "dataset.zip"} if has_images else {}),
             "imported_rows": 0,
             "reused_rows": reused_count,
-            "generated_rows": len(all_rows) - reused_count,
+            "generated_rows": 0 if daily_scope else len(all_rows) - reused_count,
+            **({"computed_rows": len(all_rows), "daily_observations": daily_scope} if daily_scope else {}),
             "enriched_rows": multi_source_rows,
             "previous_build_id": previous.name if previous else None,
             "duration_seconds": round(time.monotonic() - started, 2),
             "model_plan": plan_obj,
+            "missing_field_counts": orch_state.get("missing_required_fields", {}),
             "orchestrator_turns": orch_state.get("turns", 0),
             "orchestrator_summary": orch_state.get("summary") or "",
             "monitors": orch_state.get("monitors") or [],
-            "date_basis": "current",
+            "date_basis": "local_observation_date" if daily_scope else "current",
         }
         (directory / "manifest.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -1993,8 +2045,10 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
     claude_spend.on_update = lambda: emit("usage", **receipt())
     recipe = atlas_recipes.recipe_for(brief)
     stimulus = None
+    revises_previous = False
     if previous:
         prior = json.loads((previous / "manifest.json").read_text(encoding="utf-8"))
+        revises_previous = brief != prior["brief"]
         snapshot = prior.get("atlas_snapshot")
         if snapshot:
             stimulus = snapshot.get("stimulus")
@@ -2016,7 +2070,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
     if (
         use_orchestrator
         and not recipe
-        and not (filter_only and previous)
+        and not revises_previous
         and not dataset_catalog.dataset_ids(brief)
         and not supplied_pages
     ):
@@ -2042,7 +2096,6 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
     page_statistics = None
     requirements = None
     field_gaps = {}
-    partial_candidates = []
     enrichment_matches = 0
     native_reviewed = False
     strict_import_filter = bool(re.search(r"\b(?:only|exclude|omit|without)\b", brief, re.I))
@@ -2097,9 +2150,6 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                 for field in missing:
                     name = field["name"]
                     field_gaps[name] = field_gaps.get(name, 0) + 1
-                if isinstance(row.get("data"), dict) and len(row["data"]) > 0:
-                    supported = len(requirements["required_fields"]) - len(missing)
-                    partial_candidates.append((supported, len(row["data"]), row))
                 continue
             complete.append(row)
         if len(complete) != len(rows):
@@ -2419,43 +2469,11 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                 budget_provider = error.provider
             except BuildError as error:
                 emit("usage", **receipt())
-                if not accepted and not partial_candidates:
+                if not accepted:
                     raise
                 stop_reason = "provider_error"
                 emit("source_warning", message=str(error))
 
-            # Null-over-hallucination fallback: if strict 100%-complete rows didn't exist in sparse web sources,
-            # export verified, quote-grounded partial rows with explicit null for unverified fields.
-            if not accepted and partial_candidates and requirements and requirements.get("required_fields"):
-                ranked = sorted(partial_candidates, key=lambda item: (item[0], item[1]), reverse=True)
-                seen_partial = set()
-                for supported, _, candidate in ranked:
-                    if accepted >= count:
-                        break
-                    sig = row_signature(candidate)
-                    if sig in seen_partial:
-                        continue
-                    seen_partial.add(sig)
-                    row = {k: v for k, v in candidate.items() if k != "_matching_context"}
-                    data = dict(row.get("data") or {})
-                    for field in requirements["required_fields"]:
-                        if not record_enrichment.field_is_supported(row, field):
-                            data.setdefault(field["name"], None)
-                    row["data"] = data
-                    accepted += 1
-                    row["id"] = f"row-{accepted:04d}"
-                    enrichment_matches += bool(row.get("field_sources"))
-                    reference = row.get("reference")
-                    if reference:
-                        saved_sources[(reference["url"], reference.get("split"))] = {
-                            k: v for k, v in reference.items() if k != "row_index"
-                        }
-                    export.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    emit("row", row=row)
-                export.flush()
-                if accepted:
-                    stop_reason = "partial_evidence"
-                    emit("source_warning", message=f"Exported {accepted} source-grounded records with null for fields absent from public sources.")
         if not accepted:
             emit("usage", **receipt())
             if stop_reason == "budget_reached":

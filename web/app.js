@@ -15,11 +15,7 @@ const sessionsDialog = byId('sessions-dialog');
 const views = ['brief', 'trace', 'dataset', 'shop'];
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const numbers = new Intl.NumberFormat('en-US');
-const estimatedUSD = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
-const tree = createBuildTree({
-  container: byId('build-tree'), heading: byId('activity-heading'), resetFilter: byId('all-activity'),
-  log: byId('stage-events'), size: byId('tree-size'), plan: byId('plan-summary-text'),
-});
+const tree = createBuildTree({container: byId('build-tree'), size: byId('tree-size')});
 const shop = createDatasetShop({jsonRequest, formatPrice, formatBytes,
   renderRecords: (rows, container) => renderRecords(rows, null, container)});
 
@@ -150,18 +146,9 @@ function setMetric(id, value) {
 function renderMetrics({rows, rejected_rows, keenable_usage}) {
   setMetric('metric-rows', rows);
   setMetric('metric-rejected', rejected_rows);
+  setMetric('metric-searches', keenable_usage?.search_calls);
   setMetric('metric-pages', keenable_usage?.pages_requested);
-}
-
-function renderUsage(data) {
-  const {estimated_api_costs_usd: costs, keenable_usage: keen} = data;
-  const panel = byId('usage-panel');
-  panel.hidden = !costs;
-  if (!costs) return;
-  const visible = [`Keenable estimate ${estimatedUSD.format(Number(costs.keenable))}`,
-    `Model estimate ${estimatedUSD.format(Number(costs.claude))}`];
-  if (keen) visible.push(`${numbers.format(keen.search_calls)} searches, ${numbers.format(keen.pages_requested)} pages requested`);
-  byId('usage').textContent = visible.join(' · ');
+  tree.setProviderUsage(keenable_usage);
 }
 
 async function jsonRequest(path, body) {
@@ -177,7 +164,7 @@ async function jsonRequest(path, body) {
 function attachDelivery(build, stage = 'quote') {
   const {checkout_quote: quote, creem_receipt: receipt} = build;
   if (quote) tree.add({phase: 'payment', title: 'Quote calculated', state: 'done',
-    detail: `${formatPrice(quote.amount, quote.currency)} before tax · ${formatBytes(quote.bytes)} export`}, false);
+    detail: `${formatBytes(quote.bytes)} export`}, false);
   if (stage === 'pending') tree.add({phase: 'payment', title: 'Checkout opened', state: 'pending',
     detail: 'Waiting for Creem to confirm payment.'}, false);
   if (build.unlocked && receipt) tree.add({phase: 'payment', title: 'Payment verified', state: 'done',
@@ -278,6 +265,16 @@ function renderRecords(rows, id, output = byId('output-rows')) {
 
 function renderExport(build) {
   const ready = Boolean(build);
+  const observations = build?.daily_observations;
+  const summary = byId('observation-summary');
+  const coverage = byId('coverage-summary');
+  const fields = Object.keys(build?.missing_field_counts || {});
+  coverage.hidden = !fields.length || build.rows >= build.requested_rows;
+  coverage.textContent = fields.length ? `Evidence gaps included ${fields.map(field => field.replaceAll('_', ' ')).join(', ')}.` : '';
+  summary.hidden = !observations && !build?.analysis_note;
+  if (observations) {
+    summary.textContent = `Mean daily precipitation was ${numbers.format(observations.mean_daily_rainfall_mm)} mm across ${observations.complete_days} complete days. Train counts cover observed passenger trains at Helsinki Central.`;
+  } else summary.textContent = build?.analysis_note || '';
   byId('dataset-empty').hidden = ready;
   byId('dataset-content').hidden = !ready;
   byId('inspect-dataset').hidden = !ready;
@@ -301,7 +298,11 @@ function renderExport(build) {
   const filename = build.download_filename || 'dataset.jsonl';
   const zip = filename === 'dataset.zip';
   const output = `/download/${id}`;
-  byId('counts').textContent = `${numbers.format(rows)} validated records. Showing ${numbers.format(preview.length)}${unlocked ? '.' : ' in the free preview.'}`;
+  const totals = rows < build.requested_rows
+    ? `${numbers.format(rows)} of ${numbers.format(build.requested_rows)} requested rows verified.`
+    : `${numbers.format(rows)} rows verified.`;
+  byId('counts').textContent = preview.length < rows
+    ? `${totals} Showing ${numbers.format(preview.length)} in the ${unlocked ? 'table' : 'free preview'}.` : totals;
   for (const [id, count] of [['sources-seen', build.sources_seen], ['unstructured-lines-parsed', build.unstructured_lines_parsed]]) {
     byId(id).textContent = Number.isSafeInteger(count) ? numbers.format(count) : 'Not recorded';
   }
@@ -333,14 +334,14 @@ function inspectBuild(build, {live = false} = {}) {
   byId('brief-context').textContent = `Follow-up to export ${build.id}.`;
   byId('brief-context').hidden = false;
   if (!live) tree.restore(build.workflow || []);
-  tree.setPlan(build.model_plan?.reasoning);
+  tree.setPlan(build.model_plan);
   if (!live && !build.workflow?.length) tree.add({phase: 'export', title: 'Saved export', state: 'done',
     detail: `${numbers.format(build.rows)} records. This export predates the recorded build trace.`}, false);
   attachDelivery(build);
   renderMetrics(build);
-  renderUsage(build);
   renderExport(build);
-  setStatus(build.unlocked ? 'Unlocked' : 'Complete', 'success');
+  const partial = build.rows < build.requested_rows;
+  setStatus(partial ? 'Partial result' : build.unlocked ? 'Unlocked' : 'Complete', partial ? 'partial' : 'success');
   showNotice('run-notice', stopLabels[build.stop_reason] || '');
 }
 
@@ -358,7 +359,6 @@ function resetWorkspace() {
   setStatus('Ready');
   tree.reset();
   renderMetrics({});
-  renderUsage({});
   renderExport(null);
   drawHistory();
 }
@@ -591,12 +591,6 @@ form.addEventListener('submit', async event => {
   const message = brief.value.trim();
   if (!message) return;
 
-  if (currentBuild && /^what did (?:it|this|that|the build) cost\s*[?!.]*$/i.test(message)) {
-    showView('trace', {focus: true, changeAddress: true});
-    byId('usage-panel').open = true;
-    return;
-  }
-
   const previous = buildId;
   running = true;
   for (const mode of Object.values(checkoutModes)) mode.cycle++;
@@ -604,7 +598,6 @@ form.addEventListener('submit', async event => {
   byId('new-build').disabled = true;
   sessionsButton.disabled = true;
   renderExport(null);
-  renderUsage({});
   byId('run-brief').textContent = message;
   setStatus('Running', 'active');
   showNotice('run-notice', '');
@@ -629,13 +622,10 @@ form.addEventListener('submit', async event => {
     if (!response.ok || !response.body) throw new Error('The dataset server could not start the build.');
     await readEvents(response, event => {
       if (event.event === 'workflow') tree.add(event.step);
-      if (event.event === 'model_plan') tree.setPlan(event.plan?.reasoning);
+      if (event.event === 'model_plan') tree.setPlan(event.plan);
       if (event.event === 'row' || event.event === 'row_locked') accepted += 1;
       if (event.event === 'row_rejected') rejected += 1;
-      if (event.event === 'usage') {
-        usage = event;
-        renderUsage(event);
-      }
+      if (event.event === 'usage') usage = event;
       if (event.event === 'complete') completion = event.manifest;
       if (event.event === 'error') failure = event.message;
       if (['catalog', 'dataset_target'].includes(event.event) && event.requested) rowsInput.value = event.requested;
