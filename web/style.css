@@ -198,6 +198,8 @@ a { color: var(--accent); text-underline-offset: 3px; overflow-wrap: anywhere; }
 .downloads { display: flex; flex-wrap: wrap; gap: 8px; }
 .dataset-row { padding-top: 16px; border-top: 1px solid var(--line); margin-top: 16px; }
 .dataset-row h3 { margin: 0 0 10px; font-size: 16px; }
+.image-row { display: grid; grid-template-columns: minmax(88px, 145px) 1fr; gap: 14px; align-items: center; }
+.dataset-image { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #f3effc; border-radius: 7px; }
 .row-text { margin: 0; max-width: 70ch; font-size: 14px; line-height: 1.55; }
 .record-fields { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); gap: 6px 12px; margin: 5px 0; font-size: 13px; }
 .record-fields dt { font-weight: 680; overflow-wrap: anywhere; }

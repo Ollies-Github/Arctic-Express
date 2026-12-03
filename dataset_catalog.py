@@ -152,13 +152,3 @@ def dataset_pages(brief: str, count: int, load, emit):
                 for pair in group:
                     if pair is not None:
                         yield pair
-
-
-def normalize(row: dict) -> dict:
-    question = row.get("question", row.get("Question"))
-    if isinstance(question, str) and isinstance(row.get("Body"), str):
-        question = f"{row['Body'].strip()} {question.strip()}"
-    answer = row.get("answer", row.get("Answer"))
-    if isinstance(question, str) and isinstance(answer, (str, int, float)):
-        return {"question": question.strip(), "answer": str(answer)}
-    return {"data": row}

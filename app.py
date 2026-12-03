@@ -55,6 +55,8 @@ class Workspace(BaseHTTPRequestHandler):
                 with latest.with_name("dataset.jsonl").open(encoding="utf-8") as file:
                     receipt = {key: data[key] for key in ("keenable_usage", "claude_calls", "claude_usage", "estimated_api_costs_usd") if key in data}
                     summary = {**receipt, "id": data["id"], "rows": data["rows"],
+                               "download_filename": data.get("download_filename"),
+                               "enriched_rows": data.get("enriched_rows", 0),
                                "preview": [json.loads(line) for _, line in zip(range(5), file)]}
             payload = json.dumps(summary).encode()
             self.send_response(200)
@@ -64,11 +66,18 @@ class Workspace(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
-        match = re.fullmatch(r"/download/(\d{8}-[a-f0-9]{12})/(dataset\.jsonl|manifest\.json)", path)
+        match = re.fullmatch(r"/download/(\d{8}-[a-f0-9]{12})/(dataset\.jsonl|manifest\.json|dataset\.zip)", path)
         if match:
             run_id, filename = match.groups()
-            content_type = "application/x-ndjson" if filename.endswith(".jsonl") else "application/json"
+            content_type = {"dataset.jsonl": "application/x-ndjson", "manifest.json": "application/json",
+                            "dataset.zip": "application/zip"}[filename]
             self.send_file(OUTPUTS / run_id / filename, content_type, attachment=True)
+            return
+        match = re.fullmatch(r"/image/(\d{8}-[a-f0-9]{12})/(row-\d{4,6}\.(?:jpg|png))", path)
+        if match:
+            run_id, filename = match.groups()
+            content_type = "image/png" if filename.endswith(".png") else "image/jpeg"
+            self.send_file(OUTPUTS / run_id / "images" / filename, content_type)
             return
         self.send_error(404)
 
@@ -123,6 +132,8 @@ class Workspace(BaseHTTPRequestHandler):
             ACTIVE_BUILD.release()
 
     def emit(self, event, **info):
+        if event in {"requirements", "enrichment_evidence", "enrichment_review", "enrichment_audit", "coverage", "source_warning"}:
+            self.log_message("%s %s", event, json.dumps(info, ensure_ascii=False))
         if self.client_disconnected:
             return
         data = json.dumps({"event": event, **info}, ensure_ascii=False) + "\n"

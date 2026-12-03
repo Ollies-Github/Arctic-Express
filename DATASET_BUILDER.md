@@ -24,6 +24,12 @@ search and generate in batches, write rows to disk as they pass validation,
 and show the first 30 in the browser. Results can be smaller if evidence
 runs out or either estimated API budget is reached.
 
+An image brief produces a `dataset.zip` with the actual photos in `images/`,
+alongside JSONL labels and a manifest. The worker combines reusable photographs
+from Wikimedia Commons and Openverse and Claude checks the pixels for the
+requested classes. Each image record includes its source, license, creator,
+dimensions, and SHA-256 hash.
+
 The same build runs from the terminal.
 
 ```sh
@@ -35,9 +41,29 @@ python3 dataset_builder.py 'Combine grade school math word problems with answers
 The worker first looks for compatible, reusable datasets through the Hugging
 Face Hub and Dataset Viewer APIs. It reads native field values, interleaves
 matching sources, and preserves each record's license and dataset reference.
-Claude checks candidate batches against the brief before any records are copied
-into the export. If compatible data is still missing, Keenable searches the
-public web and Claude generates grounded rows for the gap.
+Claude checks candidate batches against the brief and proposes a field mapping
+before records are copied into the export. It can select subsets, rename or
+combine columns, and request supported unit conversions. The worker applies
+those operations to the original values. If compatible data is still missing,
+Keenable searches the public web and Claude extracts structured records.
+
+Claude first turns the original brief into a list of required fields and
+acceptable sources. When existing data lacks a required field, Keenable finds
+additional sources. Claude reasons over the product or entity match, and the
+worker copies verified values into the record with a citation for each added
+field. Only records that meet the field requirements count toward the target.
+The manifest records the requirements, missing-field counts, and provider
+calls for research.
+
+Energy-drink caffeine requests read published product catalogs and export
+product, serving size, milligrams per serving, and milligrams per 100 mL.
+The source coverage is recorded in the manifest.
+
+Generation can request up to 96 rows per Claude call when enough distinct
+evidence is available. Longer or date-comparison answers use smaller batches.
+Anything above 32 rows gets a separate source-grounding review in batches of
+32. The worker shrinks the generation batch if it hits the output budget or
+the larger batch has a high rejection rate.
 
 For X sentiment tasks, rows hold a paraphrased text field, sentiment, and the
 original post link. Source-linked paraphrases preserve the expressed opinion

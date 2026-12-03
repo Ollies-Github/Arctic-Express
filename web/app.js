@@ -18,6 +18,7 @@ const examples = {
   fmri: 'Join Haxby fMRI volumes with stimulus events.',
   county: 'Join Alabama air quality with asthma prevalence in 2022.',
   rail: 'Join Rovaniemi train arrivals with station metadata.',
+  images: 'Get a dataset of labeled images with dogs and cans of Monster Energy.',
   math: 'Combine grade school math word problems with answers from openai/gsm8k and ChilleD/SVAMP.',
   nike: 'Get a dataset of both positive and negative tweets about Nike.',
   gdal: 'Build a dataset of practical GDAL vector repair tasks. Cover reprojecting coordinates, assigning a missing CRS, and fixing invalid geometries.',
@@ -174,10 +175,15 @@ async function answerUsageQuestion(message) {
   return true;
 }
 
-function showDownloads(id) {
-  document.querySelector('#dataset-link').href = `/download/${id}/dataset.jsonl`;
+function showDownloads(id, filename = 'dataset.jsonl') {
+  const link = document.querySelector('#dataset-link');
+  link.href = `/download/${id}/${filename}`;
+  link.textContent = filename === 'dataset.zip' ? 'Download images ZIP' : 'Download JSONL';
   document.querySelector('#manifest-link').href = `/download/${id}/manifest.json`;
   downloads.hidden = false;
+  for (const image of outputRows.querySelectorAll('img[data-filename]')) {
+    image.src = `/image/${id}/${image.dataset.filename}`;
+  }
 }
 
 const initialBuild = previousBuild;
@@ -185,13 +191,29 @@ fetch(initialBuild ? `/builds/${encodeURIComponent(initialBuild)}` : '/latest-bu
   if (latest && initialBuild === previousBuild && status.textContent === 'Ready') {
     counts.textContent = `${initialBuild ? 'Your export' : 'Latest export'} has ${latest.rows.toLocaleString()} rows.`;
     for (const row of latest.preview || []) renderRow(row);
-    showDownloads(latest.id);
+    showDownloads(latest.id, latest.download_filename || undefined);
     showUsage(latest);
   }
 }).catch(() => {});
 
 function renderRow(row) {
   const article = element('article', null, 'dataset-row');
+  if (row.image) {
+    article.classList.add('image-row');
+    const image = element('img', null, 'dataset-image');
+    image.alt = row.labels.join(', ');
+    image.loading = 'lazy';
+    image.dataset.filename = row.image.split('/').pop();
+    const details = element('div');
+    details.append(element('h3', row.labels.join(' + ')));
+    details.append(element('p', `${row.width} × ${row.height} px · ${row.reference.license}`, 'row-text'));
+    if (row.reference.url) {
+      details.append(sourceLink({title: 'Open source image', url: row.reference.url}));
+    }
+    article.append(image, details);
+    outputRows.append(article);
+    return;
+  }
   if (row.sentiment) {
     article.append(element('h3', row.sentiment === 'positive' ? 'Positive post' : 'Negative post'));
     if (row.text) article.append(element('p', row.text, 'row-text'));
@@ -207,8 +229,19 @@ function renderRow(row) {
     const fields = element('dl', null, 'record-fields');
     for (const [key, value] of Object.entries(row.data).slice(0, 8)) {
       fields.append(element('dt', key));
-      const text = typeof value === 'string' ? value : JSON.stringify(value);
-      fields.append(element('dd', text?.length > 360 ? `${text.slice(0, 360)}…` : text));
+      const field = element('dd');
+      if (key === 'image_url' && typeof value === 'string' && value.startsWith('https://')) {
+        field.append(sourceLink({url: value, title: 'Product image'}));
+      } else {
+        const text = typeof value === 'string' ? value : JSON.stringify(value);
+        field.textContent = text?.length > 360 ? `${text.slice(0, 360)}…` : text;
+      }
+      if (row.field_sources?.[key]) {
+        field.append(document.createTextNode(' '), sourceLink({
+          ...row.field_sources[key], title: row.field_sources[key].provider || 'Field source',
+        }));
+      }
+      fields.append(field);
     }
     article.append(fields);
     if (row.reference) article.append(sourceLink(row.reference));
@@ -233,6 +266,26 @@ function renderRow(row) {
 
 function renderEvent(data) {
   switch (data.event) {
+    case 'requirements':
+      selectStage('search');
+      activity.textContent = data.status === 'planning'
+        ? 'Claude is identifying the required fields and evidence…'
+        : `Checking required fields: ${data.fields.join(', ') || 'fields in your brief'}.`;
+      break;
+    case 'enrichment_evidence':
+      activity.textContent = `Read ${data.count} evidence records for missing fields.`;
+      break;
+    case 'enrichment_review':
+      selectStage('validate');
+      activity.textContent = `Claude is matching ${data.rows} records against ${data.sources} sources…`;
+      break;
+    case 'enrichment_audit':
+      selectStage('validate');
+      activity.textContent = `Claude is checking ${data.count} proposed field matches independently…`;
+      break;
+    case 'coverage':
+      activity.textContent = `${data.complete} of ${data.checked} reviewed records had evidence for every required field.`;
+      break;
     case 'catalog':
       selectStage('search');
       activity.textContent = data.follow_up ? 'Checking the previous export for matching rows…' : 'Looking for reusable datasets…';
@@ -256,6 +309,14 @@ function renderEvent(data) {
     case 'review':
       selectStage('validate');
       activity.textContent = `Claude is checking ${data.count} existing rows against the brief…`;
+      break;
+    case 'image_search':
+      selectStage('search');
+      activity.textContent = `Finding reusable photos for ${data.labels.join(' + ')}…`;
+      break;
+    case 'image_review':
+      selectStage('validate');
+      activity.textContent = `Claude is checking ${data.count} images for ${data.labels.join(' + ')}…`;
       break;
     case 'import_progress':
       rejected = data.rejected;
@@ -297,9 +358,16 @@ function renderEvent(data) {
       selectStage('generate');
       activity.textContent = `Claude is generating up to ${data.requested} rows from ${data.passages} evidence passages…`;
       break;
+    case 'batch_reduced':
+      activity.textContent = `Using a smaller batch of ${data.requested} rows.`;
+      break;
+    case 'generation_review':
+      selectStage('validate');
+      activity.textContent = `Checking ${data.count} generated rows against their source evidence…`;
+      break;
     case 'row':
       selectStage('validate');
-      activity.textContent = 'Checking evidence and references…';
+      activity.textContent = data.row.image ? 'Saving verified image files…' : 'Checking evidence and references…';
       if (accepted < previewLimit) renderRow(data.row);
       accepted += 1;
       updateCounts();
@@ -322,7 +390,8 @@ function renderEvent(data) {
       activity.textContent = `${rows.toLocaleString()} of ${requested.toLocaleString()} rows exported · ${formatSpend(costs)}`;
       if (reasons[reason]) activity.textContent += ` · ${reasons[reason]}`;
       if (rows > previewLimit) counts.textContent += ` · Showing the first ${previewLimit}`;
-      showDownloads(id);
+      if (data.manifest.enriched_rows) counts.textContent += ` · ${data.manifest.enriched_rows} enriched with sourced fields`;
+      showDownloads(id, data.manifest.download_filename);
       showUsage(data.manifest);
       previousBuild = id;
       sessionStorage.setItem('dataset-conversation-build', id);
