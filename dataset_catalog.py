@@ -39,7 +39,8 @@ class Dataset:
 
 
 def dataset_ids(brief: str) -> list[str]:
-    specified = re.findall(rf"(?:huggingface\.co/datasets/|\bhf:|\bfrom\s+|\band\s+)({SLUG})", brief, re.I)
+    declared = r"\b(?:from|and|combine|merge|join|append|use)\s+(?:the\s+datasets?\s+)?"
+    specified = re.findall(rf"(?:huggingface\.co/datasets/|\bhf:|{declared})({SLUG})", brief, re.I)
     return list(dict.fromkeys(name.rstrip(".") for name in specified))[:6]
 
 

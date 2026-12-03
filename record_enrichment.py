@@ -13,6 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 PLAN_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
+        "operation": {"type": "string", "enum": ["records", "word_frequency", "unsupported_page_analysis"]},
+        "source_mode": {"type": "string", "enum": ["discover", "provided_first", "provided_only"]},
+        "result_limit": {"type": "integer"},
         "entity": {"type": "string"},
         "seed_brief": {"type": "string"},
         "required_fields": {"type": "array", "items": {
@@ -26,7 +29,8 @@ PLAN_SCHEMA = {
         "unscoped_retail": {"type": "boolean"},
         "allowed_domains": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["entity", "seed_brief", "required_fields", "source_queries", "unscoped_retail", "allowed_domains"],
+    "required": ["operation", "source_mode", "result_limit", "entity", "seed_brief",
+                 "required_fields", "source_queries", "unscoped_retail", "allowed_domains"],
 }
 MATCH_SCHEMA = {
     "type": "object", "additionalProperties": False,
@@ -48,6 +52,12 @@ AUDIT_SCHEMA = {
     "properties": {"accepted": {"type": "array", "items": {"type": "integer"}}},
     "required": ["accepted"],
 }
+AUDIT_PROMPT = (
+    "Independently audit these proposed joins. Keep an index only if the listing is the same "
+    "entity and exact variant as the record and the cited field meets the brief. Shared flavor "
+    "terms, a similar product, and another brand are insufficient. Product multipacks can be "
+    "the same variant; mixed varieties cannot replace a single flavor. Do not add a value."
+)
 WORD = re.compile(r"[a-z0-9]+")
 SIZE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(fl\.?\s*oz\.?|oz|ml)\b", re.I)
 COMMON = set("the and of for with pack cans can fl oz ml ounce drink energy original sugar free caffeine".split())
@@ -74,11 +84,27 @@ def canonical_provider_url(url):
     return url
 
 
-def plan_request(brief, known_fields, ask):
+def plan_request(brief, known_fields, ask, source_urls=()):
     result = ask(
         "Turn the unchanged request into an executable data brief. Identify the entity, the required output fields, "
         "and the public evidence needed for those fields. Preserve exact units, filters, source preferences and "
-        "qualifiers. A requested average customer or retailer rating needs the actual retailer aggregate and source, "
+        "qualifiers. Use operation word_frequency when asked to rank the actual words of one supplied page by "
+        "frequency across the full page body, using ordinary case-insensitive word counts. Analysis may limit the "
+        "number of results. Use unsupported_page_analysis for a requested exact page-text calculation with multiple "
+        "pages, restricted sections, exclusions, or other unsupported counting rules. Use records for source "
+        "extraction, joins, comparisons, data that happens to contain counts, or general research. "
+        "Use source_mode provided_only when the brief limits evidence to the supplied URLs "
+        "(always the case for exact page analysis). Use provided_first when URLs are a starting point for "
+        "broader research, and discover for briefs with no supplied URLs. Never substitute or invent URLs. "
+        "Set result_limit to an explicit count of output rows or ranked items, or zero. "
+        "For word_frequency return rank, word and frequency, and leave source_queries empty. "
+        "For records from named datasets, keep dataset IDs, their relationship and the selection filters in seed_brief. "
+        "For temporal comparisons keep all requested years and time definitions in seed_brief. "
+        "For temporal comparisons use the same measurement column name in every year; "
+        "the export supplies year keys and citations separately. "
+        "Only ask for provenance as a required field when the user explicitly asks for it. "
+        "Do not replace measurements with forecasts or relax scope unless the user asks for that. "
+        "A requested average customer or retailer rating needs the actual retailer aggregate and source, "
         "not a taste score, no inferred score. A requested product image is an image URL from an identified source. "
         "Use canonical field names retailer_average_rating and image_url for these two kinds. List all explicitly "
         "required fields, including fields already available in the base columns. Give aliases for those columns "
@@ -89,7 +115,7 @@ def plan_request(brief, known_fields, ask):
         "pages, including a Walmart category query when a US source is acceptable. Keep the original market scope. "
         "Set unscoped_retail only when the user requests retailer data without restricting country or retailer. "
         "Set allowed_domains only for explicitly required named publishers or retailers, using their domain names.",
-        {"request": brief, "known_base_columns": known_fields}, PLAN_SCHEMA, 1250,
+        {"request": brief, "known_base_columns": known_fields, "provided_urls": source_urls}, PLAN_SCHEMA, 1250,
     )
     fields = {}
     for item in result.get("required_fields", [])[:16]:
@@ -111,12 +137,17 @@ def plan_request(brief, known_fields, ask):
         fields.setdefault("image_url", {"name": "image_url", "kind": "image",
                                         "description": "Published image of the matching product or item.",
                                         "aliases": ["product_image_url"]})
-    if re.search(r"\bcaff(?:ei|ie)ne\b", brief, re.I) and not re.search(r"\b(?:without|exclude|omit|skip|no)\s+caff(?:ei|ie)ne\b", brief, re.I):
+    if (re.search(r"\bcaff(?:ei|ie)ne\b", brief, re.I) and not any("caffeine" in name for name in fields)
+        and not re.search(r"\b(?:without|exclude|omit|skip|no)\s+caff(?:ei|ie)ne\b", brief, re.I)):
         fields.setdefault("caffeine_mg_per_serving", {
             "name": "caffeine_mg_per_serving", "kind": "number",
             "description": "Published caffeine in milligrams per stated serving.", "aliases": [],
         })
-    return {"entity": result.get("entity") or "record", "seed_brief": result.get("seed_brief") or brief,
+    result_limit = result.get("result_limit", 0)
+    return {"operation": result.get("operation", "records"),
+            "source_mode": result.get("source_mode", "discover") if source_urls else "discover",
+            "result_limit": result_limit if 0 < result_limit <= 100_000 else 0,
+            "entity": result.get("entity") or "record", "seed_brief": result.get("seed_brief") or brief,
             "required_fields": list(fields.values()), "source_queries": result.get("source_queries", [])[:3],
             "unscoped_retail": bool(result.get("unscoped_retail")),
             "allowed_domains": [domain.lower().strip(". ") for domain in result.get("allowed_domains", [])
@@ -125,13 +156,21 @@ def plan_request(brief, known_fields, ask):
 
 def field_is_supported(row, field):
     data = row.get("data") or {}
+    normalized_data = {name_key(str(k)): v for k, v in data.items()}
     kind = field["kind"]
+    reference = row.get("reference") or {}
+    if field["name"] == "source_url" and safe_url(reference.get("url")):
+        return True
+    if field["name"] == "source_dataset" and reference.get("provider") == "Hugging Face" and reference.get("title"):
+        return True
     if kind == "retailer_rating":
         names = [field["name"]]
     else:
         names = [field["name"], *field.get("aliases", [])]
     for name in names:
         value = data.get(name)
+        if value is None:
+            value = normalized_data.get(name_key(name))
         if value is None or value == "" or value == []:
             continue
         if kind == "retailer_rating":
@@ -144,13 +183,22 @@ def field_is_supported(row, field):
         elif kind == "number":
             if type(value) in (float, int):
                 return True
+            if isinstance(value, str) and re.search(r"\d", value):
+                return True
         else:
             return True
     return False
 
 
-def missing_fields(row, plan):
-    return [field for field in plan["required_fields"] if not field_is_supported(row, field)]
+def missing_fields(row, plan, years=()):
+    observations = [row]
+    if years:
+        data = row.get("data") or {}
+        citations = row.get("references") or [{} for _ in years]
+        observations = [{"data": {"entity": data.get("entity"), "year": year, **data.get(str(year), {})},
+                         "reference": reference} for year, reference in zip(years, citations)]
+    return [field for field in plan["required_fields"]
+            if not all(field_is_supported(observation, field) for observation in observations)]
 
 
 class ScriptData(HTMLParser):
@@ -453,6 +501,9 @@ class Enricher:
                        f"{entity} customer ratings catalogue site:walmart.com/browse"] + queries
         explicit = re.findall(r"https://[^\s,<>\])]+", self.brief)
         selected = [*self.source_urls, *explicit]
+        if self.plan.get("source_mode") == "provided_only":
+            self._collect(self.source_urls)
+            return
         for query in list(dict.fromkeys(queries))[:4]:
             selected.extend(self.search(query, 6))
         walmart = [url for url in selected if urlsplit(url).hostname in {"walmart.com","www.walmart.com"} and
@@ -519,13 +570,8 @@ class Enricher:
         ]
         if audit_items:
             self.emit("enrichment_audit", count=len(audit_items))
-            audit = self.ask(
-                "Independently audit these proposed joins. Keep an index only if the listing is the same "
-                "entity and exact variant as the record and the cited field meets the brief. Shared flavor "
-                "terms, a similar product, and another brand are insufficient. Product multipacks can be "
-                "the same variant; mixed varieties cannot replace a single flavor. Do not add a value.",
-                {"brief": self.brief, "proposed_joins": audit_items}, AUDIT_SCHEMA, 350 + len(audit_items) * 10,
-            )
+            audit = self.ask(AUDIT_PROMPT, {"brief": self.brief, "proposed_joins": audit_items},
+                             AUDIT_SCHEMA, 350 + len(audit_items) * 10)
             accepted = set(audit.get("accepted", []))
         else:
             accepted = set()
@@ -550,7 +596,7 @@ class Enricher:
         self._prime(rows)
         for start in range(0, len(rows), 12):
             self._match(rows[start:start + 12])
-        if targeted:
+        if targeted and self.plan.get("source_mode") != "provided_only":
             incomplete = [row for row in rows if missing_fields(row, self.plan)][:targeted]
             locations = []
             for row in incomplete:

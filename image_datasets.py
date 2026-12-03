@@ -216,7 +216,7 @@ def image_review(brief, labels, assets, ask):
     return {i for i in result.get("accepted", []) if type(i) is int and 0 <= i < len(assets)}
 
 
-def collect(brief, count, load, download, ask, emit, state, previous=None):
+def collect(brief, count, load, download, ask, emit, state, previous=None, *, observe_sources=lambda *urls: None):
     plan = ask(
         "Interpret the requested real-photo dataset. Infer up to six class labels plus short image-search queries. "
         "Resolve 'cans of Monster' to cans of the Monster Energy beverage. Use singular labels. "
@@ -286,6 +286,7 @@ def collect(brief, count, load, download, ask, emit, state, previous=None):
                 pictures = [picture for _, picture in zip(range(cap), candidates)]
                 if not pictures:
                     break
+                observe_sources(*(picture.reference.get("url") or picture.url for picture in pictures))
                 ready = []
                 reviewed_in_batch = set()
                 for asset in pool.map(lambda picture: get_asset(picture, download), pictures):
