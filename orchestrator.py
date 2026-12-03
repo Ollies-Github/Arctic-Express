@@ -31,7 +31,7 @@ TOOLS = [
                 "goal": {"type": "string", "description": "One-sentence description of what this dataset enables"},
                 "reasoning": {
                     "type": "string",
-                    "description": "How you will gather and combine unstructured sources into workable rows",
+                    "description": "One short sentence describing the source strategy and how it supports the requested fields",
                 },
                 "columns": {
                     "type": "array",

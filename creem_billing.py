@@ -126,6 +126,8 @@ def _write_orders(orders: dict) -> None:
 
 
 def _persist_build_receipt(record: dict) -> None:
+    if record.get("kind") == "subscription":
+        return
     build_id = record.get("build_id")
     if not build_id:
         return
@@ -180,7 +182,8 @@ def sync_pending_build_order(build_id: str) -> dict | None:
         orders = _read_orders()
         matching = [
             rec for rec in orders.values()
-            if rec.get("build_id") == build_id and rec.get("checkout_id") and not rec.get("paid")
+            if rec.get("build_id") == build_id and rec.get("kind") != "subscription"
+            and rec.get("checkout_id") and not rec.get("paid")
         ]
     if not matching:
         return existing
@@ -258,14 +261,57 @@ def create_shop_checkout(*, base_url: str, slug: str, product: dict) -> dict:
     return _open_checkout(base_url, product["id"], quote, shop_slug=slug)
 
 
-def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
+def subscription_quote(export_quote):
+    if api_base() != DEFAULT_API_BASE or not api_key() or not export_quote:
+        return None
+    return {"amount": export_quote["amount"], "currency": export_quote["currency"], "interval": "month"}
+
+
+def get_test_subscription(build_id):
+    if api_base() != DEFAULT_API_BASE:
+        return None
+    with ORDERS_LOCK:
+        entries = _read_orders()
+        confirmed = max(
+            (record for record in entries.values() if record.get("build_id") == build_id
+             and record.get("kind") == "subscription" and record.get("subscription_id") and record.get("paid")),
+            key=lambda record: record.get("paid_at", ""), default=None,
+        )
+    return {"id": confirmed["subscription_id"], "quote": confirmed["quote"]} if confirmed else None
+
+
+def create_subscription_checkout(*, base_url: str, build_id: str) -> dict:
+    quote = subscription_quote(quote_for_build(build_id))
+    if not quote:
+        raise CreemError("Test subscriptions require a completed export and Creem Test Mode.")
+    # Creem recurring checkouts use a product price. Reuse a sandbox product for each price.
+    product = _request_json("POST", "/products", payload={
+        "external_id": f"derive-test-refresh-usd-{quote['amount']}",
+        "name": "Derive dataset refresh (test)",
+        "description": "Sandbox monthly billing preview for a Derive dataset.",
+        "price": quote["amount"],
+        "currency": quote["currency"],
+        "billing_type": "recurring",
+        "billing_period": "every-month",
+        "tax_mode": "exclusive",
+        "tax_category": "saas",
+    })
+    if (not product.get("id") or product.get("billing_type") != "recurring"
+        or product.get("billing_period") != "every-month" or product.get("price") != quote["amount"]
+        or product.get("currency") != quote["currency"]):
+        raise CreemError("Creem did not confirm the monthly test price.")
+    return _open_checkout(base_url, product["id"], quote, build_id=build_id, subscription=True)
+
+
+def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None, subscription=False):
     token = secrets.token_urlsafe(18)
     parsed_base = urllib.parse.urlsplit(base_url.rstrip("/"))
     if parsed_base.hostname == "127.0.0.1":
         netloc = f"localhost:{parsed_base.port}" if parsed_base.port else "localhost"
         base_url = urllib.parse.urlunsplit((parsed_base.scheme, netloc, parsed_base.path, "", ""))
     target = {"shop_item": shop_slug} if shop_slug else {"build_id": build_id}
-    query = {"creem_order": token, **target}
+    kind = {"kind": "subscription"} if subscription else {}
+    query = {"creem_order": token, **target, **kind}
     success_url = f"{base_url.rstrip('/')}/?{urllib.parse.urlencode(query)}"
 
     payload = {
@@ -273,9 +319,10 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
         "request_id": token,
         "units": 1,
         "success_url": success_url,
-        "metadata": {"order_token": token, **target},
+        "metadata": {"order_token": token, **target, **kind},
     }
-    if not shop_slug:
+    custom_price = not shop_slug and not subscription
+    if custom_price:
         payload["custom_price"] = quote["amount"]
         payload["metadata"].update(claude_tokens=str(quote["tokens"]), dataset_bytes=str(quote["bytes"]))
     response = _request_json("POST", "/checkouts", payload=payload)
@@ -285,7 +332,9 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
     host = (parsed.hostname or "").lower()
     if not checkout_id or parsed.scheme != "https" or (host != "creem.io" and not host.endswith(".creem.io")):
         raise CreemError("Creem returned an unexpected checkout URL.")
-    if not shop_slug and response.get("custom_price") != quote["amount"]:
+    if subscription and not parsed.path.startswith("/test/checkout/"):
+        raise CreemError("Creem did not return a test checkout.")
+    if custom_price and response.get("custom_price") != quote["amount"]:
         raise CreemError("Creem did not confirm the quoted dataset price.")
 
     record = {
@@ -295,6 +344,7 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
         "product_id": prod,
         "build_id": build_id,
         "shop_slug": shop_slug,
+        **kind,
         "quote": quote,
         "status": response.get("status", "pending"),
         "paid": False,
@@ -318,6 +368,7 @@ def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
         "quote": quote,
         "mode": "test" if "test-api" in api_base() else "live",
         "shop_slug": shop_slug,
+        **kind,
     }
 
 
@@ -341,9 +392,10 @@ def _apply_checkout_payload(record: dict, checkout: dict) -> bool:
 
     is_paid = status == "completed" and order.get("status") == "paid" and bool(order.get("id"))
     quote = record.get("quote")
+    subscription_checkout = record.get("kind") == "subscription"
     if is_paid and quote and (
         checkout.get("id") != record["checkout_id"]
-        or (not record.get("shop_slug") and checkout.get("custom_price") != quote["amount"])
+        or (not record.get("shop_slug") and not subscription_checkout and checkout.get("custom_price") != quote["amount"])
         or order.get("product") != record["product_id"]
         or order.get("currency") != quote["currency"]
         or type(order.get("amount")) is not int
@@ -352,6 +404,13 @@ def _apply_checkout_payload(record: dict, checkout: dict) -> bool:
     ):
         record["status"] = "price_mismatch"
         return False
+    if is_paid and subscription_checkout:
+        subscription = checkout.get("subscription")
+        subscription_id = subscription.get("id") if isinstance(subscription, dict) else subscription
+        if not isinstance(subscription_id, str) or not subscription_id.startswith("sub_"):
+            record["status"] = "pending"
+            return False
+        record["subscription_id"] = subscription_id
     if is_paid and not record.get("paid"):
         record["paid"] = True
         record["paid_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -384,6 +443,8 @@ def verify_order(token: str) -> dict:
         "token": record["token"],
         "build_id": record.get("build_id"),
         "shop_slug": record.get("shop_slug"),
+        "kind": record.get("kind"),
+        "subscription_id": record.get("subscription_id"),
         "checkout_id": record.get("checkout_id"),
         "order_id": record.get("order_id"),
         "product_id": record.get("product_id"),
