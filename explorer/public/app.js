@@ -35,6 +35,22 @@ const spec = {
     sources: ["PhysioNet release", "SCP statement dictionary"],
     prompt: "Find ECG waveforms with atrial fibrillation labels.",
   },
+  fmri: {
+    name: "Visual task fMRI",
+    title: "Haxby object viewing",
+    type: "Functional imaging",
+    release: "ds000105 · 3.0.0 · sub-1 · run 01",
+    unit: "matching volumes",
+    cols: ["Volume", "Start (s)", "Stimulus in acquisition window"],
+    why: "Each volume spans 2.5 seconds. A label means the stimulus was displayed during part of that window. The join describes timing and does not measure a brain response.",
+    sources: [
+      "OpenNeuro release",
+      "Stimulus event table",
+      "Repetition time",
+      "Original BOLD scan",
+    ],
+    prompt: "Combine the Haxby visual task fMRI run with its stimulus labels.",
+  },
   county: {
     name: "Air quality & asthma",
     title: "Alabama counties",
@@ -131,6 +147,7 @@ async function post(path, data) {
   return result;
 }
 function reset() {
+  $("stimulus").value = "";
   $("snapshot").value = "2.0.1";
   $("watchresult").replaceChildren();
   $("watchrelease").checked = false;
@@ -171,6 +188,21 @@ function drawPreview() {
     inspect.href = "#studio";
     inspect.className = "seevolume";
     panel.append(img, inspect);
+  } else if (topic === "fmri") {
+    const frame = element("div");
+    frame.id = "boldframe";
+    frame.setAttribute("role", "img");
+    const slider = element("input");
+    slider.id = "boldslider";
+    slider.type = "range";
+    slider.min = "0";
+    slider.value = "0";
+    const caption = element("output");
+    caption.id = "boldcaption";
+    const controls = element("label", "Inspect volume");
+    controls.append(slider);
+    panel.append(frame, controls, caption);
+    slider.oninput = updateBoldFrame;
   } else if (topic === "coast") {
     const chart = element("canvas");
     chart.width = 520;
@@ -246,12 +278,44 @@ function drawPreview() {
     panel.append(diag);
   }
 }
+function updateBoldFrame() {
+  const slider = $("boldslider"),
+    frame = $("boldframe"),
+    meta = catalog.fmri_run;
+  slider.disabled = !viewRows.length;
+  slider.max = String(Math.max(0, viewRows.length - 1));
+  frame.hidden = !viewRows.length;
+  const row = viewRows[Number(slider.value)];
+  if (!row) {
+    $("boldcaption").textContent = "No matching volumes.";
+    return;
+  }
+  const i = Number(row.id.slice(4)) - 1,
+    n = meta.columns;
+  frame.style.backgroundPosition =
+    (100 * (i % n)) / (n - 1) +
+    "% " +
+    (100 * Math.floor(i / n)) / (Math.ceil(meta.volume_count / n) - 1) +
+    "%";
+  frame.setAttribute("aria-label", "Mid-axial BOLD slice for " + row.id);
+  $("boldcaption").textContent =
+    row.id +
+    " · " +
+    Number(row.anchor) +
+    "–" +
+    (Number(row.anchor) + meta.tr_seconds) +
+    " s · " +
+    row.value;
+  slider.setAttribute("aria-valuetext", $("boldcaption").textContent);
+}
+
 function render() {
   const s = spec[topic];
   $("title").textContent = s.title;
   $("modality").textContent = s.type.toUpperCase();
   $("release").textContent = s.release;
   $("versions").hidden = topic !== "mri";
+  $("stimulusfilter").hidden = topic !== "fmri";
   $("licensefilter").hidden = topic !== "retina";
   $("countyfilter").hidden = topic !== "county";
   $("railfilter").hidden = topic !== "rail";
@@ -319,6 +383,14 @@ function render() {
     }
   }
 
+  if (key === "fmri" && $("stimulus").value) {
+    const label = $("stimulus").value;
+    found = found.filter((r) =>
+      label === "unannotated"
+        ? !r.events.length
+        : r.events.some((e) => e.stimulus === label),
+    );
+  }
   if (key === "county" && $("completeyear").checked) {
     found = found.filter((r) => r.days_with_aqi === 365);
     reason += " Only counties with an AQI for every day of 2022 qualify.";
@@ -372,6 +444,7 @@ function render() {
       );
   }
   viewRows = found;
+  if (key === "fmri") updateBoldFrame();
   if (
     checkedRecord &&
     (checkedRecord.topic !== topic ||
@@ -390,6 +463,7 @@ function render() {
     mri: "One row per participant in the first Achieva session.",
     retina:
       "Exact file identity is the join key. All three are training-set matches.",
+    fmri: "One row per acquired volume. Events at a window boundary belong to the window beginning there. Export includes onset, duration and overlap in seconds.",
     county:
       "Exact state, county name and year connect the two files. County FIPS comes from CDC. Counties without an EPA annual record are excluded.",
     rail: "Each departure links to one observed commercial arrival at Rovaniemi.",
@@ -509,6 +583,7 @@ function report() {
       topic === "mri" ? catalog.releases[$("snapshot").value].source : null,
     requirements: {
       month: $("month").value,
+      ...(topic === "fmri" ? { stimulus: $("stimulus").value } : {}),
       ...(topic === "retina" ? { require_cc_by: $("ccby").checked } : {}),
       ...(topic === "county"
         ? { full_aqi_year: $("completeyear").checked }
@@ -538,6 +613,7 @@ function report() {
             "Fintraffic / Digitraffic, CC BY 4.0. Atlas joined station metadata and calculated delays from published UTC timestamps.",
         }
       : {}),
+    ...(topic === "fmri" ? { run_metadata: catalog.fmri_run } : {}),
     records: viewRows,
     sources: catalog.sources[topic],
     discovery: previousEvidence,
@@ -657,6 +733,7 @@ function finishTurn(entry, question, f, local) {
     spec[topic].name,
     f.version ? "software " + f.version : "",
     f.month || "",
+    f.stimulus || "",
     f.require_cc_by ? "publisher-stated CC BY 4.0" : "",
     f.full_aqi_year ? "365 days with AQI" : "",
     f.over_15_minutes ? "over 15 minutes late" : "",
@@ -948,6 +1025,7 @@ async function init() {
     "independent",
     "paired",
     "over15",
+    "stimulus",
     "completeyear",
     "leftkey",
   ])
@@ -1162,6 +1240,7 @@ async function init() {
         else $("alternatives").replaceChildren();
         $("month").value = f.month || "";
         $("version").value = k === "mri" ? f.version || "" : "";
+        $("stimulus").value = k === "fmri" ? f.stimulus || "" : "";
         $("ccby").checked = k === "retina" && !!f.require_cc_by;
         $("paired").checked = k === "mri" && !!f.paired;
         $("completeyear").checked = k === "county" && !!f.full_aqi_year;

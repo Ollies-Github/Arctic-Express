@@ -658,3 +658,16 @@ details input {
 .publisher-criteria q {
   color: var(--muted);
 }
+#boldframe {
+  height: 190px;
+  aspect-ratio: 7 / 12;
+  background: black url("haxby-run01.png") 0 0 / 1100% 1100% no-repeat;
+}
+#boldcaption {
+  color: #e6efd9;
+  font: 12px/1.5 var(--mono);
+  text-align: center;
+}
+#preview[data-topic="fmri"] {
+  gap: 0.6rem;
+}

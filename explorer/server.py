@@ -37,6 +37,10 @@ TOPICS = {
         "Fintraffic historical train timetables observed arrivals station directory",
         "digitraffic.fi",
     ),
+    "fmri": (
+        "Haxby visual object recognition OpenNeuro ds000105 BOLD stimulus events",
+        "openneuro.org",
+    ),
     "county": (
         "CDC PLACES 2024 Alabama county adult current asthma 2022 crude prevalence",
         "data.cdc.gov",
@@ -92,6 +96,7 @@ def evidence(topic, release=None):
     ]
     pinned = {
         "rail": "https://www.digitraffic.fi/en/railway-traffic/",
+        "fmri": "https://openneuro.org/datasets/ds000105/versions/3.0.0",
         "county": COUNTY_SOURCE,
         "coast": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750",
         "mri": "https://openneuro.org/datasets/ds004712/versions/2.0.1",
@@ -248,6 +253,22 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
                 "type": "boolean",
                 "description": "Require an explicit publisher statement of CC BY 4.0 for the selected dataset.",
             },
+            "stimulus": {
+                "type": "string",
+                "enum": [
+                    "",
+                    "face",
+                    "cat",
+                    "house",
+                    "shoe",
+                    "bottle",
+                    "chair",
+                    "scissors",
+                    "scrambledpix",
+                    "unannotated",
+                ],
+                "description": "For visual task fMRI only: filter by the displayed stimulus or a volume with no annotated event.",
+            },
             "full_aqi_year": {
                 "type": "boolean",
                 "description": "County collection only. Require an EPA AQI value for every day in 2022.",
@@ -274,6 +295,7 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
             "version",
             "over_15_minutes",
             "full_aqi_year",
+            "stimulus",
             "require_cc_by",
             "paired",
             "independent",
@@ -289,6 +311,9 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
         "Translate the buyer brief into filters. Supported joins are MRI structural T1 to scanner versions, "
         "The MRI collection IS ON-Harmony: first-session structural T1 (T1w) brain scans from the Philips Achieva 3T, already joined to the scanner software table. "
         "These names express supported attributes. For an ON-Harmony T1 brain MRI joined to its scanner version table on 5.6.1.1 return topics=[mri], version=5.6.1.1 and unresolved=[]. "
+        "For Haxby visual object recognition or stimulus-labelled fMRI use topic fmri, sub-1 run 01 only. "
+        "Join BOLD acquisition windows to overlapping presentation events; use stimulus for a single category, else leave it empty. "
+        "Unannotated means no event overlaps, not a medical label. Preserve clinical outcomes, decoded thoughts, predicted activation, multiple requested classes or other unsupported requirements in unresolved. "
         "The county collection joins Alabama EPA annual median AQI and days with AQI to CDC PLACES crude adult asthma prevalence by exact state, county and year 2022. "
         "These are county aggregates. For Alabama counties in 2022 leave month empty. Use full_aqi_year only to require all 365 days with AQI. "
         "Mark other regions, single named counties, age-adjusted estimates, individual exposure and causal claims unresolved. "
