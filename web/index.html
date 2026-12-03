@@ -14,145 +14,148 @@
     <div class="topbar">
       <a class="brand" href="#brief"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
       <span class="environment" id="creem-mode" hidden></span>
+      <button id="sessions-toggle" class="button secondary" type="button" aria-haspopup="dialog">Saved sessions</button>
       <button id="new-build" class="button secondary" type="button" hidden>New build</button>
     </div>
     <nav class="step-nav" aria-label="Dataset workflow">
-      <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Brief</a>
-      <a href="#trace" data-view="trace"><span>02</span> Build trace</a>
+      <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Plan</a>
+      <a href="#trace" data-view="trace"><span>02</span> Build</a>
       <a href="#dataset" data-view="dataset"><span>03</span> Dataset</a>
       <a href="#shop" data-view="shop" class="shop-nav">Dataset Shop</a>
     </nav>
   </header>
 
+  <dialog id="sessions-dialog" aria-labelledby="sessions-heading">
+    <header>
+      <h2 id="sessions-heading">Saved sessions</h2>
+      <form method="dialog"><button class="button secondary">Close</button></form>
+    </header>
+    <p id="sessions-message" class="muted" role="status"></p>
+    <ul id="sessions-list"></ul>
+  </dialog>
+
   <main>
-    <section class="view brief-view" id="brief-view" aria-labelledby="brief-heading">
-      <div class="view-header">
-        <h1 id="brief-heading" tabindex="-1">Define your dataset</h1>
-        <p>Specify the records, fields, and source constraints for this build.</p>
-      </div>
-      <div id="prior-export" class="prior-export" hidden>
-        <span id="prior-summary"></span>
-        <a href="#dataset">View export</a>
-      </div>
-      <form class="workspace-panel composer" id="build-form">
-        <div class="field">
-          <label for="dataset-brief">Dataset brief</label>
-          <textarea id="dataset-brief" name="brief" rows="6" minlength="4" maxlength="1500" required placeholder="Enter your dataset brief"></textarea>
+    <div id="workflow-view">
+      <section class="workflow-step" id="brief-view" aria-labelledby="brief-heading">
+        <div class="workflow-heading">
+          <span class="step-index" aria-hidden="true">01</span>
+          <h1 id="brief-heading" tabindex="-1">Plan your dataset</h1>
+          <p>Describe the records, fields, and source constraints.</p>
         </div>
-        <div class="settings">
-          <div class="field">
-            <label for="row-count">Maximum rows</label>
-            <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required>
-          </div>
-          <div class="field">
-            <label for="keenable-budget">Keenable budget <span>USD</span></label>
-            <input id="keenable-budget" name="keenable_budget" type="number" value="0.90" min="0" max="1000" step="0.01" required>
-          </div>
-          <div class="field">
-            <label for="claude-budget">Claude budget <span>USD</span></label>
-            <input id="claude-budget" name="claude_budget" type="number" value="0.10" min="0" max="1000" step="0.01" required>
-          </div>
+        <div class="workflow-body">
+          <form class="composer" id="build-form">
+            <div class="field">
+              <label for="dataset-brief">Dataset brief</label>
+              <textarea id="dataset-brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What should each record contain?"></textarea>
+            </div>
+            <div class="settings">
+              <div class="field">
+                <label for="row-count">Maximum rows</label>
+                <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required>
+              </div>
+              <div class="field">
+                <label for="keenable-budget">Keenable budget <span>USD</span></label>
+                <input id="keenable-budget" name="keenable_budget" type="number" value="0.90" min="0" max="1000" step="0.01" required>
+              </div>
+              <div class="field">
+                <label for="claude-budget">Claude budget <span>USD</span></label>
+                <input id="claude-budget" name="claude_budget" type="number" value="0.10" min="0" max="1000" step="0.01" required>
+              </div>
+            </div>
+            <div class="composer-actions">
+              <p id="brief-context" class="muted" hidden></p>
+              <button id="submit" class="button primary" type="submit">Run build</button>
+            </div>
+          </form>
+          <details class="conversation-panel" id="conversation-panel" hidden>
+            <summary>Brief history</summary>
+            <ol id="conversation" aria-label="Brief history"></ol>
+          </details>
+          <p class="notice" role="status" id="session-notice" hidden></p>
         </div>
-        <div class="composer-actions">
-          <p id="brief-context" class="muted" hidden></p>
-          <button id="submit" class="button primary" type="submit">Run build</button>
-        </div>
-      </form>
-      <details class="conversation-panel" id="conversation-panel" hidden>
-        <summary>Brief history</summary>
-        <ol id="conversation" aria-label="Brief history"></ol>
-      </details>
-    </section>
+      </section>
 
-    <section class="view" id="trace-view" aria-labelledby="trace-heading" hidden>
-      <div class="view-header with-actions">
-        <div>
-          <h1 id="trace-heading" tabindex="-1">Build trace</h1>
-          <p class="run-brief" id="run-brief">Start a build to record its sources and validation steps.</p>
-        </div>
-        <div class="view-actions">
+      <section class="workflow-step" id="trace-view" aria-labelledby="trace-heading">
+        <div class="workflow-heading">
+          <span class="step-index" aria-hidden="true">02</span>
+          <h2 id="trace-heading" tabindex="-1">Build</h2>
+          <p class="run-brief" id="run-brief">Sources and validation activity appear here.</p>
           <span id="status" class="status" aria-live="polite">Ready</span>
-          <a class="button primary" id="inspect-dataset" href="#dataset" hidden>Inspect dataset</a>
         </div>
-      </div>
-      <dl class="metrics" aria-label="Build metrics">
-        <div><dt>Exported rows</dt><dd id="metric-rows">—</dd></div>
-        <div><dt>Rejected rows</dt><dd id="metric-rejected">—</dd></div>
-        <div><dt>Claude tokens</dt><dd id="metric-tokens">—</dd></div>
-        <div><dt>Pages requested</dt><dd id="metric-pages">—</dd></div>
-      </dl>
-      <p class="notice" role="status" id="run-notice" hidden></p>
-      <div class="trace-layout">
-        <section class="workspace-panel tree-panel" aria-labelledby="tree-heading">
-          <div class="tree-toolbar">
-            <h2 id="tree-heading">Build tree</h2>
-            <span id="tree-size" class="tree-size"></span>
+        <div class="workflow-body stage-content" id="trace-details" hidden>
+          <dl class="metrics" aria-label="Build metrics">
+            <div><dt>Exported rows</dt><dd id="metric-rows">—</dd></div>
+            <div><dt>Rejected rows</dt><dd id="metric-rejected">—</dd></div>
+            <div><dt>Claude tokens</dt><dd id="metric-tokens">—</dd></div>
+            <div><dt>Pages requested</dt><dd id="metric-pages">—</dd></div>
+          </dl>
+          <p class="notice" role="status" id="run-notice" hidden></p>
+          <div class="trace-layout">
+            <section class="inspector" aria-labelledby="inspector-heading">
+              <div class="inspector-header">
+                <h2 id="inspector-heading">Stage details</h2>
+                <span id="inspector-count" class="minor"></span>
+              </div>
+              <p class="section-description" id="stage-description"></p>
+              <ol id="stage-events" class="stage-events" aria-label="Recorded events"></ol>
+            </section>
+            <section class="tree-panel" aria-labelledby="tree-heading">
+              <div class="tree-toolbar">
+                <h3 id="tree-heading">Build map</h3>
+                <span id="tree-size" class="tree-size"></span>
+              </div>
+              <div id="build-tree" class="binary-tree" aria-label="Build stage map"></div>
+            </section>
           </div>
-          <p class="section-description">Stages appear as they run. Select a node to inspect its evidence.</p>
-          <div id="build-tree" class="binary-tree" aria-label="Binary search tree of build stages">
-            <p class="tree-empty">Waiting for the first build event.</p>
+          <div class="build-actions">
+            <details class="usage-panel" id="usage-panel" hidden>
+              <summary>Provider usage</summary>
+              <p id="usage" class="section-description"></p>
+            </details>
+            <a class="button secondary" id="inspect-dataset" href="#dataset" hidden>View dataset</a>
           </div>
-        </section>
-        <section class="workspace-panel inspector" aria-labelledby="inspector-heading">
-          <div class="inspector-header">
-            <h2 id="inspector-heading">Stage details</h2>
-            <span id="inspector-count" class="minor"></span>
-          </div>
-          <p class="section-description" id="stage-description"></p>
-          <ol id="stage-events" class="stage-events" aria-label="Recorded events"></ol>
-        </section>
-      </div>
-      <details class="workspace-panel usage-panel" id="usage-panel" hidden>
-        <summary>Provider usage and estimated costs</summary>
-        <p id="usage" class="section-description"></p>
-      </details>
-    </section>
+        </div>
+      </section>
 
-    <section class="view" id="dataset-view" aria-labelledby="dataset-heading" hidden>
-      <div class="view-header with-actions">
-        <div>
-          <h1 id="dataset-heading" tabindex="-1">Dataset</h1>
+      <section class="workflow-step" id="dataset-view" aria-labelledby="dataset-heading">
+        <div class="workflow-heading">
+          <span class="step-index" aria-hidden="true">03</span>
+          <h2 id="dataset-heading" tabindex="-1">Dataset</h2>
           <p id="counts">Validated records appear here after a build.</p>
-        </div>
-        <div class="view-actions">
           <button id="refine" type="button" class="button secondary" hidden>Refine brief</button>
         </div>
-      </div>
-      <div id="dataset-empty" class="workspace-panel empty">
-        <p>There is no export to inspect yet.</p>
-        <a class="button secondary" href="#brief">Go to brief</a>
-      </div>
-      <div id="dataset-content" hidden>
-        <dl class="metrics output-metrics" aria-label="Source processing">
-          <div>
-            <dt title="Distinct source URLs discovered or read during this build">Sources seen</dt>
-            <dd id="sources-seen"></dd>
-          </div>
-          <div>
-            <dt title="Nonblank lines in unstructured source text, with identical reads counted once">Unstructured lines parsed</dt>
-            <dd id="unstructured-lines-parsed"></dd>
-          </div>
-        </dl>
-        <section class="workspace-panel export-bar" aria-labelledby="export-heading">
-          <div>
-            <h2 id="export-heading">Export</h2>
-            <p id="export-summary" class="section-description"></p>
-          </div>
-          <div class="export-actions" id="downloads">
-            <a id="manifest-link" class="button secondary" download>Manifest</a>
-            <a id="preview-link" class="button secondary" download hidden>Download sample</a>
-            <a id="creem-receipt-link" class="button secondary" download hidden>Receipt</a>
-            <button type="button" id="creem-build-checkout" class="button primary" hidden>Unlock export</button>
-            <a id="dataset-link" class="button primary" download hidden>Download dataset</a>
-          </div>
-        </section>
-        <p id="creem-banner" class="notice" role="status" hidden></p>
-        <section class="workspace-panel data-panel" aria-labelledby="records-heading">
-          <h2 id="records-heading">Records</h2>
-          <div class="table-scroll" id="output-rows" tabindex="0" aria-label="Scrollable dataset preview"></div>
-        </section>
-      </div>
-    </section>
+        <div id="dataset-content" class="workflow-body stage-content" hidden>
+          <dl class="metrics output-metrics" aria-label="Source processing">
+            <div>
+              <dt title="Distinct source URLs discovered or read during this build">Sources seen</dt>
+              <dd id="sources-seen"></dd>
+            </div>
+            <div>
+              <dt title="Nonblank lines in unstructured source text, with identical reads counted once">Unstructured lines parsed</dt>
+              <dd id="unstructured-lines-parsed"></dd>
+            </div>
+          </dl>
+          <section class="workspace-panel export-bar" aria-labelledby="export-heading">
+            <div>
+              <h2 id="export-heading">Export</h2>
+              <p id="export-summary" class="section-description"></p>
+            </div>
+            <div class="export-actions" id="downloads">
+              <a id="manifest-link" class="button secondary" download>Manifest</a>
+              <a id="preview-link" class="button secondary" download hidden>Download sample</a>
+              <a id="creem-receipt-link" class="button secondary" download hidden>Receipt</a>
+              <button type="button" id="creem-build-checkout" class="button primary" hidden>Unlock export</button>
+              <a id="dataset-link" class="button primary" download hidden>Download dataset</a>
+            </div>
+          </section>
+          <p id="creem-banner" class="notice" role="status" hidden></p>
+          <section class="workspace-panel data-panel" aria-labelledby="records-heading">
+            <h2 id="records-heading">Records</h2>
+            <div class="table-scroll" id="output-rows" tabindex="0" aria-label="Scrollable dataset preview"></div>
+          </section>
+        </div>
+      </section>
+    </div>
     <section class="view" id="shop-view" aria-labelledby="shop-heading" hidden>
       <header class="shop-header">
         <div>

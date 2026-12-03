@@ -1,11 +1,11 @@
 export const stages = [
-  {key: 1, id: 'plan', name: 'Plan', description: 'Interpret the brief and define the required fields.'},
-  {key: 2, id: 'discover', name: 'Discover', description: 'Locate candidate datasets, publisher pages, and images.'},
-  {key: 3, id: 'read', name: 'Read', description: 'Retrieve source data and identify usable evidence.'},
-  {key: 4, id: 'compile', name: 'Compile', description: 'Convert evidence into records and join compatible data.'},
-  {key: 5, id: 'verify', name: 'Validate', description: 'Check the records against the brief and their citations.'},
-  {key: 6, id: 'export', name: 'Export', description: 'Write the dataset and its provenance manifest.'},
-  {key: 7, id: 'payment', name: 'Deliver', description: 'Quote and release the full export through Creem.'},
+  {key: 1, id: 'plan', shape: 'square', name: 'Plan', description: 'Interpret the brief and define the required fields.'},
+  {key: 2, id: 'discover', shape: 'circle', name: 'Search', description: 'Locate candidate datasets, publisher pages, and images.'},
+  {key: 3, id: 'read', shape: 'document', name: 'Read', description: 'Retrieve source data and identify usable evidence.'},
+  {key: 4, id: 'compile', shape: 'diamond', name: 'Compile', description: 'Convert evidence into records and join compatible data.'},
+  {key: 5, id: 'verify', shape: 'hexagon', name: 'Validate', description: 'Check the records against the brief and their citations.'},
+  {key: 6, id: 'export', shape: 'tab', name: 'Export', description: 'Write the dataset and its provenance manifest.'},
+  {key: 7, id: 'payment', shape: 'pill', name: 'Deliver', description: 'Quote and release the full export through Creem.'},
 ];
 
 const stageById = new Map(stages.map(stage => [stage.id, stage]));
@@ -104,19 +104,19 @@ export function createBuildTree({container, heading, description, count, log, si
     const colors = getComputedStyle(container);
     const muted = colors.getPropertyValue('--connector').trim();
     const signal = colors.getPropertyValue('--signal').trim();
-    const boxes = new Map([...nodes].map(([id, {button}]) => [id, button.getBoundingClientRect()]));
+    const boxes = new Map([...nodes].map(([id, {glyph}]) => [id, glyph.getBoundingClientRect()]));
 
     function connect(parent) {
       const start = boxes.get(parent.stage.id);
-      for (const child of [parent.left, parent.right]) {
+      for (const child of [parent.right, parent.left].sort((a, b) => Number(onPath(a)) - Number(onPath(b)))) {
         if (!child) continue;
         const end = boxes.get(child.stage.id);
         const x1 = start.left + start.width / 2 - bounds.left;
         const x2 = end.left + end.width / 2 - bounds.left;
-        const y1 = start.bottom - bounds.top;
+        const y1 = nodes.get(parent.stage.id).button.getBoundingClientRect().bottom - bounds.top;
         const y2 = end.top - bounds.top;
         const elbow = (y1 + y2) / 2;
-        ink.strokeStyle = nodes.get(child.stage.id).button.parentElement.dataset.path === 'true' ? signal : muted;
+        ink.strokeStyle = onPath(child) ? signal : muted;
         ink.beginPath();
         ink.moveTo(x1, y1);
         ink.lineTo(x1, elbow);
@@ -125,6 +125,10 @@ export function createBuildTree({container, heading, description, count, log, si
         ink.stroke();
         connect(child);
       }
+    }
+
+    function onPath(branch) {
+      return branch && nodes.get(branch.stage.id).button.parentElement.dataset.path === 'true';
     }
 
     connect(topology);
@@ -143,9 +147,10 @@ export function createBuildTree({container, heading, description, count, log, si
     button.type = 'button';
     button.setAttribute('aria-controls', log.id);
     button.dataset.stage = stage.id;
-    const name = element('strong', stage.name);
-    const state = element('span', '', 'node-state');
-    button.append(element('span', String(stage.key).padStart(2, '0'), 'node-key'), name, state);
+    const glyph = element('span', '', 'node-glyph');
+    glyph.dataset.shape = stage.shape;
+    glyph.setAttribute('aria-hidden', 'true');
+    button.append(glyph, element('span', stage.name, 'node-label'));
     button.addEventListener('click', event => {
       manual = true;
       select(stage.id);
@@ -153,7 +158,7 @@ export function createBuildTree({container, heading, description, count, log, si
         heading.scrollIntoView({block: 'nearest'});
       }
     });
-    const node = {button, state};
+    const node = {button, glyph};
     nodes.set(stage.id, node);
     return node;
   }
@@ -184,7 +189,7 @@ export function createBuildTree({container, heading, description, count, log, si
     topology = observedTree(events);
     root.replaceChildren();
     container.dataset.empty = String(!topology);
-    size.textContent = `${events.size} / ${stages.length} stages observed`;
+    size.textContent = events.size ? `${events.size} of ${stages.length}` : '';
     linkMotionEnd = 0;
     if (!topology) {
       scheduleLinks();
@@ -235,11 +240,11 @@ export function createBuildTree({container, heading, description, count, log, si
       path.add(cursor.stage.id);
       if (key === cursor.stage.key) break;
     }
-    for (const [id, {button, state}] of nodes) {
+    for (const [id, {button}] of nodes) {
       if (!root.contains(button)) continue;
       const label = stateFor(id);
-      state.textContent = label;
       button.dataset.state = label.toLowerCase().replaceAll(' ', '-');
+      button.setAttribute('aria-label', `${stageById.get(id).name}, ${label.toLowerCase()}`);
       button.parentElement.dataset.path = String(path.has(id));
       button.setAttribute('aria-pressed', String(id === selected));
     }
@@ -261,7 +266,7 @@ export function createBuildTree({container, heading, description, count, log, si
   function refreshInspector() {
     const stage = stages.find(entry => entry.id === selected);
     const visible = events.get(selected) || [];
-    heading.textContent = stage ? `${String(stage.key).padStart(2, '0')} ${stage.name}` : 'Stage details';
+    heading.textContent = stage?.name || 'Activity';
     description.textContent = stage?.description || 'Inspect sources and decisions as the build runs.';
     count.textContent = visible.length ? `${visible.length.toLocaleString()} ${visible.length === 1 ? 'event' : 'events'}` : '';
     log.replaceChildren();

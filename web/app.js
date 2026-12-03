@@ -10,7 +10,10 @@ const claudeBudget = byId('claude-budget');
 const submit = byId('submit');
 const status = byId('status');
 const checkoutButton = byId('creem-build-checkout');
+const sessionsButton = byId('sessions-toggle');
+const sessionsDialog = byId('sessions-dialog');
 const views = ['brief', 'trace', 'dataset', 'shop'];
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const numbers = new Intl.NumberFormat('en-US');
 const estimatedUSD = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
 const tree = createBuildTree({
@@ -30,13 +33,13 @@ const stopLabels = {
   partial_evidence: 'Fields without source evidence are left blank.',
 };
 
-let buildId = sessionStorage.getItem('dataset-conversation-build');
+let buildId = null;
 let currentBuild = null;
+let activeSessionId = null;
 let running = false;
 let currentView;
 let pollCycle = 0;
-let logEntries = readStorage('dataset-conversation', []);
-if (!Array.isArray(logEntries)) logEntries = [];
+let logEntries = [];
 
 function readStorage(key, fallback) {
   try {
@@ -53,28 +56,31 @@ function element(tag, label, name) {
   return part;
 }
 
-for (const [field, key] of [[brief, 'dataset-brief'], [rowsInput, 'dataset-rows'],
+for (const [field, key] of [[rowsInput, 'dataset-rows'],
   [keenableBudget, 'dataset-keenable-budget'], [claudeBudget, 'dataset-claude-budget']]) {
   const saved = sessionStorage.getItem(key);
   if (saved !== null) field.value = saved;
   field.addEventListener('input', () => sessionStorage.setItem(key, field.value));
 }
 
-function showView(view, {focus = false, changeAddress = false} = {}) {
-  const active = views.includes(view) ? view : 'brief';
-  if (changeAddress && location.hash !== `#${active}`) history.pushState({}, '', `#${active}`);
-  if (currentView === active && !focus) return;
+function showView(view, {focus = false, scroll = focus, changeAddress = false} = {}) {
+  const active = views.includes(view) ? view : view === 'build' ? 'trace' : 'brief';
+  if (changeAddress && location.hash !== `#${active}`) {
+    if (changeAddress === 'replace') history.replaceState({}, '', `#${active}`);
+    else history.pushState({}, '', `#${active}`);
+  }
+  if (active === 'shop' && currentView !== 'shop') shop.resume(new URLSearchParams(location.search));
   currentView = active;
-  if (active === 'shop') shop.resume(new URLSearchParams(location.search));
-  for (const name of views) byId(`${name}-view`).hidden = name !== active;
+  byId('workflow-view').hidden = active === 'shop';
+  byId('shop-view').hidden = active !== 'shop';
   for (const link of document.querySelectorAll('[data-view]')) {
     if (link.dataset.view === active) link.setAttribute('aria-current', 'step');
     else link.removeAttribute('aria-current');
   }
-  if (focus) {
-    window.scrollTo(0, 0);
-    byId(`${active}-heading`).focus({preventScroll: true});
-  }
+  if (focus) byId(`${active}-heading`).focus({preventScroll: true});
+  if (scroll) byId(`${active}-view`).scrollIntoView({
+    block: 'start', behavior: reducedMotion.matches ? 'instant' : 'smooth',
+  });
 }
 
 for (const link of document.querySelectorAll('a[href^="#"]')) {
@@ -99,7 +105,6 @@ function drawHistory() {
 
 function appendHistory(role, text) {
   logEntries = [...logEntries, {role, text}].slice(-12);
-  sessionStorage.setItem('dataset-conversation', JSON.stringify(logEntries));
   drawHistory();
 }
 
@@ -117,6 +122,7 @@ function formatBytes(bytes) {
 function setStatus(text, tone = '') {
   status.textContent = text;
   status.dataset.tone = tone;
+  byId('trace-details').hidden = text === 'Ready';
 }
 
 function showNotice(id, text, tone = '') {
@@ -263,11 +269,9 @@ function renderRecords(rows, id, output = byId('output-rows')) {
 
 function renderExport(build) {
   const ready = Boolean(build);
-  byId('dataset-empty').hidden = ready;
   byId('dataset-content').hidden = !ready;
   byId('inspect-dataset').hidden = !ready;
   byId('refine').hidden = !ready;
-  byId('prior-export').hidden = !ready;
   if (!ready) {
     byId('counts').textContent = 'Validated records appear here after a build.';
     showNotice('creem-banner', '');
@@ -278,7 +282,6 @@ function renderExport(build) {
   const filename = build.download_filename || 'dataset.jsonl';
   const zip = filename === 'dataset.zip';
   const output = `/download/${id}`;
-  byId('prior-summary').textContent = `Saved export · ${numbers.format(rows)} records`;
   byId('counts').textContent = `${numbers.format(rows)} validated records. Showing ${numbers.format(preview.length)}${unlocked ? '.' : ' in the free preview.'}`;
   for (const [id, count] of [['sources-seen', build.sources_seen], ['unstructured-lines-parsed', build.unstructured_lines_parsed]]) {
     byId(id).textContent = Number.isSafeInteger(count) ? numbers.format(count) : 'Not recorded';
@@ -306,7 +309,6 @@ function renderExport(build) {
 function inspectBuild(build, {live = false} = {}) {
   currentBuild = build;
   buildId = build.id;
-  sessionStorage.setItem('dataset-conversation-build', build.id);
   byId('new-build').hidden = false;
   byId('run-brief').textContent = build.brief || `Build ${build.id}`;
   byId('brief-context').textContent = `Follow-up to export ${build.id}.`;
@@ -322,17 +324,16 @@ function inspectBuild(build, {live = false} = {}) {
   showNotice('run-notice', stopLabels[build.stop_reason] || '');
 }
 
-function newBuild() {
+function resetWorkspace() {
   pollCycle++;
   buildId = null;
   currentBuild = null;
+  activeSessionId = null;
   logEntries = [];
-  for (const key of ['dataset-brief', 'dataset-conversation-build', 'dataset-conversation']) sessionStorage.removeItem(key);
-  if (new URLSearchParams(location.search).has('build_id')) history.replaceState({}, '', '/#brief');
   brief.value = '';
   byId('brief-context').hidden = true;
   byId('new-build').hidden = true;
-  byId('run-brief').textContent = 'Start a build to record its sources and validation steps.';
+  byId('run-brief').textContent = 'Sources and validation activity appear here.';
   showNotice('run-notice', '');
   setStatus('Ready');
   tree.reset();
@@ -340,9 +341,101 @@ function newBuild() {
   renderUsage({});
   renderExport(null);
   drawHistory();
-  showView('brief', {changeAddress: true});
+}
+
+function newBuild() {
+  if (running) return;
+  resetWorkspace();
+  history.replaceState({}, '', '/#brief');
+  showView('brief', {scroll: true});
+  sessionsDialog.close();
   brief.focus();
 }
+
+async function persistSession() {
+  if (!logEntries.length) return;
+  try {
+    const saved = await jsonRequest('/sessions', {
+      ...(activeSessionId ? {id: activeSessionId} : {}),
+      messages: logEntries,
+      build_id: buildId,
+      activity: byId('run-brief').textContent,
+      status: status.textContent,
+    });
+    activeSessionId = saved.id;
+  } catch (error) {
+    showNotice('session-notice', `Could not save this session. ${error.message}`, 'error');
+  }
+}
+
+async function openSession(session) {
+  const build = session.build_id ? await jsonRequest(`/builds/${session.build_id}`) : null;
+  resetWorkspace();
+  history.replaceState({}, '', '/#brief');
+  activeSessionId = session.id;
+  logEntries = session.messages;
+  drawHistory();
+  if (build) inspectBuild(build);
+  else {
+    byId('run-brief').textContent = session.activity;
+    byId('new-build').hidden = false;
+    setStatus(session.status === 'Running' ? 'Interrupted' : session.status, 'error');
+    showNotice('run-notice', logEntries.findLast(item => item.role === 'response')?.text || '');
+  }
+  sessionsDialog.close();
+  showView(build ? 'dataset' : 'trace', {focus: true, changeAddress: 'replace'});
+}
+
+async function refreshSessions() {
+  const list = byId('sessions-list');
+  const message = byId('sessions-message');
+  list.replaceChildren();
+  message.textContent = 'Loading sessions…';
+  try {
+    const {sessions} = await jsonRequest('/sessions');
+    message.textContent = sessions.length ? '' : 'Sessions are saved when you start a build.';
+    for (const session of sessions) {
+      const item = element('li');
+      const open = element('button', null, 'session-open');
+      open.type = 'button';
+      open.append(element('strong', session.title), element('span', Number.isInteger(session.rows)
+        ? `${numbers.format(session.rows)} records · ${session.unlocked ? 'Unlocked' : 'Preview'}`
+        : session.status, 'muted'));
+      open.addEventListener('click', async () => {
+        open.disabled = true;
+        try {
+          await openSession(session);
+        } catch (error) {
+          message.textContent = error.message;
+          open.disabled = false;
+        }
+      });
+      const remove = element('button', 'Delete', 'button secondary');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Delete session ${session.title}`);
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`Delete the saved session “${session.title}”?`)) return;
+        try {
+          const response = await fetch(`/sessions/${session.id}`, {method: 'DELETE'});
+          if (!response.ok) throw new Error('Could not delete the saved session.');
+          if (activeSessionId === session.id) activeSessionId = null;
+          await refreshSessions();
+        } catch (error) {
+          message.textContent = error.message;
+        }
+      });
+      item.append(open, remove);
+      list.append(item);
+    }
+  } catch (error) {
+    message.textContent = error.message;
+  }
+}
+
+sessionsButton.addEventListener('click', () => {
+  sessionsDialog.showModal();
+  refreshSessions();
+});
 
 async function completeCheckout(token, target) {
   const cycle = ++pollCycle;
@@ -356,7 +449,7 @@ async function completeCheckout(token, target) {
         if (!running && id && (!buildId || buildId === id)) {
           inspectBuild(await jsonRequest(`/builds/${id}`));
           history.replaceState({}, '', '/#dataset');
-          showView('dataset');
+          showView('dataset', {scroll: true});
         }
         return;
       }
@@ -433,11 +526,13 @@ form.addEventListener('submit', async event => {
   pollCycle++;
   submit.disabled = true;
   byId('new-build').disabled = true;
+  sessionsButton.disabled = true;
   renderExport(null);
   renderUsage({});
   byId('run-brief').textContent = message;
   setStatus('Running', 'active');
   showNotice('run-notice', '');
+  showNotice('session-notice', '');
   showView('trace', {focus: true, changeAddress: true});
   tree.reset('running');
   let accepted = 0;
@@ -447,6 +542,7 @@ form.addEventListener('submit', async event => {
   let usage = {};
   renderMetrics({rows: accepted, rejected_rows: rejected});
   appendHistory('request', message);
+  const sessionStarted = persistSession();
 
   try {
     const response = await fetch('/build', {
@@ -466,7 +562,7 @@ form.addEventListener('submit', async event => {
       }
       if (event.event === 'complete') completion = event.manifest;
       if (event.event === 'error') failure = event.message;
-      if (event.event === 'catalog' && event.requested) rowsInput.value = event.requested;
+      if (['catalog', 'dataset_target'].includes(event.event) && event.requested) rowsInput.value = event.requested;
       renderMetrics({...usage, rows: accepted, rejected_rows: rejected});
     });
     if (!completion) throw new Error(failure || 'The build disconnected before writing an export.');
@@ -474,30 +570,38 @@ form.addEventListener('submit', async event => {
     tree.finish('complete');
     appendHistory('response', `Exported ${numbers.format(completion.rows)} records.`);
     brief.value = '';
-    sessionStorage.removeItem('dataset-brief');
+    const trace = byId('trace-view').getBoundingClientRect();
+    const following = currentView === 'trace' && trace.top < window.innerHeight && trace.bottom > 110;
+    if (following && [document.body, byId('trace-heading')].includes(document.activeElement)) {
+      showView('dataset', {focus: true, changeAddress: 'replace'});
+    }
   } catch (error) {
     tree.finish('failed');
     setStatus('Stopped', 'error');
+    byId('new-build').hidden = false;
     showNotice('run-notice', error.message, 'error');
     appendHistory('response', error.message);
   } finally {
+    await sessionStarted;
+    await persistSession();
     running = false;
     submit.disabled = false;
     byId('new-build').disabled = false;
+    sessionsButton.disabled = false;
   }
 });
 
 byId('new-build').addEventListener('click', newBuild);
 byId('refine').addEventListener('click', () => {
-  showView('brief', {changeAddress: true});
-  window.scrollTo(0, 0);
-  brief.focus();
+  showView('brief', {scroll: true, changeAddress: true});
+  brief.focus({preventScroll: true});
 });
 
 async function init() {
   const query = new URLSearchParams(location.search);
   const shopReturn = query.has('shop_item');
-  showView(shopReturn ? 'shop' : location.hash.slice(1), {changeAddress: shopReturn});
+  const destination = shopReturn ? 'shop' : location.hash.slice(1);
+  showView(destination, {changeAddress: shopReturn});
   drawHistory();
   jsonRequest('/creem/status').then(config => {
     if (!config) return;
@@ -506,16 +610,16 @@ async function init() {
     label.hidden = false;
   }).catch(() => {});
   const pending = readStorage('pending-creem-order', {});
-  const linkedBuild = query.get('build_id') || buildId;
+  const linkedBuild = query.get('build_id') || pending.build_id;
   try {
     let build = null;
     if (linkedBuild) {
       try { build = await jsonRequest(`/builds/${encodeURIComponent(linkedBuild)}`); } catch { }
     }
-    if (!build) build = await jsonRequest('/latest-build');
     if (!running && build) inspectBuild(build);
     if (shopReturn) return;
-    if (query.get('creem_order')) showView('dataset', {changeAddress: true});
+    if (query.get('creem_order')) showView('dataset', {scroll: true, changeAddress: true});
+    else if (['trace', 'build', 'dataset'].includes(destination)) showView(destination, {scroll: true});
     const token = query.get('creem_order') || (pending.build_id === build?.id ? pending.token : null);
     if (token) {
       if (build?.unlocked) sessionStorage.removeItem('pending-creem-order');

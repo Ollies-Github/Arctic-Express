@@ -193,24 +193,24 @@ CORE OPERATING PRINCIPLES:
    - If the user asks for a time comparison or point-in-time historical data, pass `query_time` to `keenable_search`.
    - If the user asks for a self-updating / continuously refreshed dataset, also call `create_keenable_monitor`.
 
-2. SOURCE QUALITY & MULTI-STEP ENRICHMENT:
+2. PARALLEL MULTI-FACET DISCOVERY & SOURCE QUALITY:
    - Prefer open-access full-text sources (e.g., pmc.ncbi.nlm.nih.gov, ncbi.nlm.nih.gov, wikipedia.org, government/university tables, manufacturer nutrition specs) over paywalled abstracts.
-   - Batch tool calls in parallel when helpful (e.g., call 2-3 `keenable_search` calls at once, or call `find_verified_photo` for multiple entities in one turn!).
-   - NEVER commit rows where the main requested columns are all `null`. If a key column (like `native_region` or `hr_change_bpm`) is missing for an entity, do a quick targeted search to find it before committing!
+   - On Turn 1, when a request spans 2+ distinct domains (e.g., geology + aviation disruption, engineering specs + human displacement, wood density + CITES conservation, aircraft specs + cabin physiology), fire 2–3 `keenable_search` calls IN PARALLEL covering EACH domain facet immediately—don't search only one facet and leave the second domain empty!
+   - Batch tool calls in parallel whenever helpful (e.g., multiple `keenable_search` calls at once, or multiple `find_verified_photo` calls in one turn!).
+   - When choosing which entities to include in a cross-domain dataset, prefer well-documented entities where evidence exists across ALL requested domains rather than committing mostly-empty rows (while still leaving genuinely unstated fields as `null`).
 
 3. ML-READY STRUCTURED VALUES (NO PROSE EXTRACTS IN FEATURE COLUMNS):
    - NEVER paste raw sentences, verbose source extracts, or parenthetical caveats into `data` fields! Full verbatim prose belongs ONLY in `citations[].quote`.
    - Normalize every `data` field to crisp, machine-usable values consistent across ALL rows:
      * Category / label columns (e.g., `human_toxicity`, `edibility`, `sentiment`): pick a small canonical vocabulary in `set_plan` (`allowed_values`, e.g., `"toxic"`, `"moderately_toxic"`, `"non_toxic"`) and use ONLY those exact consistent labels across every row—never write `"Toxic / highly toxic"` on one row and `"Non-toxic to people (culinary herb)"` on another.
      * Multi-value / geographic / tag columns (e.g., `native_regions`, `countries`, `active_compounds`): output a clean JSON array of short normalized items (e.g., `["Mediterranean", "Iran", "India", "Southern China"]` or `["oleandrin", "cardiac glycosides"]`)—strip filler words like `"native to"`, `"from ... to ..."`, or `"naturalized in"`.
-     * Numeric columns: output pure numbers (`80`, `3.7`) in a single consistent unit across all rows.
+     * Numeric columns: output pure numbers (`80`, `3.7`, `1300000`) in a single consistent unit across all rows. Standard scale conversions (`1.3 million` -> `1300000`, `$1.7 billion` -> `1700000000`), standard unit conversions (`miles` -> `km`, `g/cm³` -> `kg/m³`, `°F` -> `°C`, `ft` -> `m`), ambient `0` (`ambient pressure` -> `0`), and exact percentages from cited counts (`40 of 46` -> `87.0`) are verified automatically when you cite the passage containing the underlying figures.
      * Text / entity columns: concise canonical names (`"Nerium oleander"`, `"Oleander"`), not paragraphs.
 
 4. ZERO HALLUCINATION CONTRACT:
    - Every committed row MUST cite real `evidence_id`s returned by `keenable_fetch` with exact 4-25 word verbatim quotes from those passages.
-   - When combining two sources on a single row (e.g., a product spec table + a clinical/empirical study), include BOTH `evidence_id`s in `citations[]` and map each source's `fields` cleanly—every numeric value in `data` MUST literally appear in one of that row's cited passages (otherwise the validator will null it out).
-   - Never commit a row whose primary target/signal column (e.g. heart rate change, toxicity, price) is `null` if you can fetch another source to get real measurements.
-   - Commit clean, distinct, non-duplicate rows covering diverse classes/values up to `target_rows`, then call `finish_dataset`.
+   - When combining two sources on a single row (e.g., a product spec table + a clinical/empirical study), include BOTH `evidence_id`s in `citations[]` and map each source's `fields` cleanly—every numeric value in `data` MUST appear in (or convert directly from) one of that row's cited passages (otherwise the validator will null it out).
+   - Commit clean, distinct, non-duplicate entities covering diverse classes/values up to `target_rows`, then call `finish_dataset`.
 """
 
 
@@ -285,33 +285,45 @@ def run_orchestrator(
     ]
 
     def handle_set_plan(inp: dict) -> dict:
-        columns = inp.get("columns") or []
+        raw_columns = inp.get("columns") or []
+        if isinstance(raw_columns, str):
+            try:
+                raw_columns = json.loads(raw_columns)
+            except ValueError:
+                raw_columns = [s.strip() for s in raw_columns.split(",") if s.strip()]
+        if not isinstance(raw_columns, list):
+            raw_columns = []
+        norm_columns = []
+        for c in raw_columns[:16]:
+            if isinstance(c, dict):
+                name = model_compiler.slugify(str(c.get("name") or "")) or str(c.get("name") or "field")
+                norm_columns.append({
+                    "name": name,
+                    "kind": str(c.get("kind") or "text"),
+                    "unit": str(c.get("unit") or ""),
+                    "description": str(c.get("description") or ""),
+                })
+            elif isinstance(c, str) and c.strip():
+                name = model_compiler.slugify(c) or c.strip()
+                norm_columns.append({"name": name, "kind": "text", "unit": "", "description": ""})
         plan_obj = {
-            "task_type": inp.get("task_type") or "structured",
-            "target_variable": inp.get("goal") or brief[:120],
+            "task_type": str(inp.get("task_type") or "structured"),
+            "target_variable": str(inp.get("goal") or brief[:120]),
             "input_signal": "",
             "include_images": bool(inp.get("include_images")),
             "needs_bridge_join": bool(inp.get("needs_bridge_join")),
-            "reasoning": inp.get("reasoning") or "",
+            "reasoning": str(inp.get("reasoning") or ""),
             "join_strategy": {
-                "bridge_field": inp.get("bridge_field") or "",
+                "bridge_field": str(inp.get("bridge_field") or ""),
                 "match_mode": "orchestrated" if inp.get("needs_bridge_join") else "none",
             },
             "tables": [
                 {
                     "id": "primary",
-                    "name": inp.get("goal") or "Compiled dataset schema",
+                    "name": str(inp.get("goal") or "Compiled dataset schema"),
                     "role": "direct_records",
-                    "entity_field": columns[0]["name"] if columns else "entity",
-                    "fields": [
-                        {
-                            "name": model_compiler.slugify(c.get("name", "")) or c.get("name", "field"),
-                            "kind": c.get("kind", "text"),
-                            "unit": c.get("unit", ""),
-                            "description": c.get("description", ""),
-                        }
-                        for c in columns[:16]
-                    ],
+                    "entity_field": norm_columns[0]["name"] if norm_columns else "entity",
+                    "fields": norm_columns,
                 }
             ],
         }
@@ -349,12 +361,23 @@ def run_orchestrator(
         urls = [u for u in (inp.get("urls") or []) if isinstance(u, str) and u.startswith("https://")][:8]
         if not urls:
             return {"error": "Provide at least one https URL."}
+        generic = {"the", "and", "for", "with", "from", "that", "this", "name", "type", "value", "data", "year", "text", "list", "number"}
         focus = set()
+        column_facets: list[set[str]] = []
         for t in inp.get("focus_terms") or []:
-            focus.update(model_compiler.WORD_RE.findall(str(t).casefold()))
+            toks = {w for w in model_compiler.WORD_RE.findall(str(t).casefold()) if len(w) >= 2 and w not in generic}
+            focus.update(toks)
+            if toks:
+                column_facets.append(toks)
         if state["plan"]:
             for f in state["plan"]["tables"][0]["fields"]:
-                focus.update(model_compiler.WORD_RE.findall(f["name"].casefold()))
+                f_toks = {
+                    w for w in model_compiler.WORD_RE.findall(f"{f['name']} {f.get('description', '')} {f.get('unit', '')}".casefold())
+                    if len(w) >= 3 and w not in generic
+                }
+                focus.update(f_toks)
+                if f_toks:
+                    column_facets.append(f_toks)
         returned_passages = []
         fresh_urls = []
         for u in urls:
@@ -362,7 +385,7 @@ def run_orchestrator(
                 returned_passages.extend(fetched_url_eids[u])
             elif u not in fresh_urls:
                 fresh_urls.append(u)
-        pages = keenable_fetch_fn(fresh_urls, max_chars=22000) if fresh_urls else []
+        pages = keenable_fetch_fn(fresh_urls, max_chars=45000) if fresh_urls else []
         for page in pages:
             url = page.get("url") or ""
             text = page.get("content") or ""
@@ -371,7 +394,9 @@ def run_orchestrator(
             digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
             title = page.get("title") or url
             provider = (urlsplit(url).hostname or "").removeprefix("www.")
-            blocks = model_compiler.select_quantitative_passages(text, focus, max_blocks=4, block_chars=1700)
+            blocks = model_compiler.select_quantitative_passages(
+                text, focus, facets=column_facets, max_blocks=5, block_chars=1700
+            )
             if not blocks:
                 continue
             meta = {"url": url, "title": title, "provider": provider, "sha256": digest}
@@ -393,7 +418,7 @@ def run_orchestrator(
                     page_entries.append(entry)
                     returned_passages.append(entry)
                 fetched_url_eids[url] = page_entries
-        return {"fetched_pages": len(pages), "cached_urls": len(urls) - len(fresh_urls), "passages": returned_passages[:18]}
+        return {"fetched_pages": len(pages), "cached_urls": len(urls) - len(fresh_urls), "passages": returned_passages[:20]}
 
     def handle_find_photo(inp: dict) -> dict:
         entity_name = (inp.get("entity_name") or "").strip()
@@ -448,14 +473,39 @@ def run_orchestrator(
 
     def handle_commit_rows(inp: dict) -> dict:
         batch = inp.get("rows") or []
+        if isinstance(batch, str):
+            try:
+                batch = json.loads(batch)
+            except ValueError:
+                batch = []
+        if not isinstance(batch, list):
+            batch = []
         accepted_now = 0
         issues = []
         for idx, item in enumerate(batch):
             if len(state["rows"]) >= target_rows:
                 break
+            if not isinstance(item, dict):
+                state["rejected"] += 1
+                issues.append(f"Row {idx}: expected an object.")
+                emit("row_rejected", reason="Malformed row object.")
+                continue
             label = model_compiler.normalize_text(str(item.get("label") or ""))
             raw_data = item.get("data")
+            if isinstance(raw_data, str):
+                try:
+                    raw_data = json.loads(raw_data)
+                except ValueError:
+                    raw_data = None
             citations = item.get("citations") or []
+            if isinstance(citations, str):
+                try:
+                    citations = json.loads(citations)
+                except ValueError:
+                    citations = []
+            if not isinstance(citations, list):
+                citations = []
+            citations = [c for c in citations if isinstance(c, dict)]
             photo_id = item.get("photo_id")
             has_valid_photo = bool(photo_id and photo_id in photo_store)
 
@@ -496,6 +546,7 @@ def run_orchestrator(
             # Verify every citation against real fetched passages!
             valid_citations = []
             all_cited_numbers = []
+            cited_raw_groups = []
             field_sources = {}
             for cit in citations:
                 eid = cit.get("evidence_id")
@@ -513,6 +564,7 @@ def run_orchestrator(
                 }
                 valid_citations.append((src_entry, passage, cit.get("fields") or []))
                 all_cited_numbers.extend(model_compiler.passage_numbers(passage))
+                cited_raw_groups.append(model_compiler.raw_passage_numbers(passage))
 
             if not valid_citations:
                 state["rejected"] += 1
@@ -552,7 +604,9 @@ def run_orchestrator(
                     clean_data[key] = None
                     continue
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    if model_compiler.number_grounded(v, all_cited_numbers):
+                    if model_compiler.number_grounded(
+                        v, all_cited_numbers, field_name=key, passage_groups=cited_raw_groups
+                    ):
                         clean_data[key] = int(v) if float(v).is_integer() else round(float(v), 3)
                     else:
                         clean_data[key] = None
@@ -600,13 +654,29 @@ def run_orchestrator(
                 emit("row_rejected", reason="Missing verified photo.")
                 continue
 
-            sig = hashlib.sha256(json.dumps(clean_data, sort_keys=True).encode()).hexdigest()
-            if sig in seen_row_sigs:
+            dedup_payload = {k: v for k, v in clean_data.items() if k != "join_basis"}
+            sig = hashlib.sha256(json.dumps(dedup_payload, sort_keys=True).encode()).hexdigest()
+            entity_key = None
+            primary_col = (
+                state["plan"]["tables"][0]["entity_field"]
+                if state["plan"] and state["plan"].get("tables")
+                else None
+            )
+            primary_val = dedup_payload.get(primary_col) if primary_col else None
+            if isinstance(primary_val, str) and primary_val.strip():
+                num_fp = tuple(
+                    (k, v) for k, v in sorted(dedup_payload.items())
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)
+                )
+                entity_key = f"entity:{' '.join(model_compiler.WORD_RE.findall(primary_val.casefold()))}:{num_fp}"
+            if sig in seen_row_sigs or (entity_key and entity_key in seen_row_sigs):
                 state["rejected"] += 1
-                issues.append(f"Row {idx} ({label}): duplicate row.")
+                issues.append(f"Row {idx} ({label}): duplicate row/entity.")
                 emit("row_rejected", reason="Duplicate row.")
                 continue
             seen_row_sigs.add(sig)
+            if entity_key:
+                seen_row_sigs.add(entity_key)
 
             row_num = row_id_offset + len(state["rows"]) + 1
             row_id = f"row-{row_num:04d}"
