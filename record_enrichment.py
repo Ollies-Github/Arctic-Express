@@ -125,6 +125,7 @@ def plan_request(brief, known_fields, ask):
 
 def field_is_supported(row, field):
     data = row.get("data") or {}
+    normalized_data = {name_key(str(k)): v for k, v in data.items()}
     kind = field["kind"]
     if kind == "retailer_rating":
         names = [field["name"]]
@@ -132,6 +133,8 @@ def field_is_supported(row, field):
         names = [field["name"], *field.get("aliases", [])]
     for name in names:
         value = data.get(name)
+        if value is None:
+            value = normalized_data.get(name_key(name))
         if value is None or value == "" or value == []:
             continue
         if kind == "retailer_rating":
@@ -143,6 +146,8 @@ def field_is_supported(row, field):
                 return True
         elif kind == "number":
             if type(value) in (float, int):
+                return True
+            if isinstance(value, str) and re.search(r"\d", value):
                 return True
         else:
             return True

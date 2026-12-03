@@ -1,0 +1,700 @@
+"""General model-first dataset planner, multi-source extractor, and bridge-join compiler."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
+
+MODEL_BRIEF_RE = re.compile(
+    r"\b(?:create|build|train|develop|make|design)\s+(?:a|an|my|the)?\s*(?:\w+\s+){0,2}"
+    r"(?:ml\s+|ai\s+|predictive\s+|classification\s+|regression\s+)?model\b"
+    r"|\bmodel\s+(?:that|to)\s+(?:predict\w*|classif\w*|forecast\w*|estimat\w*|detect\w*|infer\w*)"
+    r"|\bpredict\w*\s+.+\b(?:based on|from|using)\b",
+    re.I,
+)
+
+MODEL_PLAN_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "task_type": {
+            "type": "string",
+            "enum": ["classification", "regression", "forecasting", "ranking"],
+        },
+        "target_variable": {"type": "string"},
+        "input_signal": {"type": "string"},
+        "needs_bridge_join": {"type": "boolean"},
+        "reasoning": {"type": "string"},
+        "join_strategy": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "bridge_field": {"type": "string"},
+                "match_mode": {
+                    "type": "string",
+                    "enum": ["nearest_number", "exact_text", "token_overlap", "none"],
+                },
+                "max_numeric_diff_pct": {"type": "number"},
+                "join_explanation": {"type": "string"},
+            },
+            "required": ["bridge_field", "match_mode", "max_numeric_diff_pct", "join_explanation"],
+        },
+        "tables": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "id": {"type": "string", "enum": ["primary", "secondary"]},
+                    "name": {"type": "string"},
+                    "role": {
+                        "type": "string",
+                        "enum": ["target_entities", "signal_observations", "direct_records"],
+                    },
+                    "entity_field": {"type": "string"},
+                    "fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "name": {"type": "string"},
+                                "kind": {"type": "string", "enum": ["text", "number", "boolean"]},
+                                "unit": {"type": "string"},
+                                "description": {"type": "string"},
+                            },
+                            "required": ["name", "kind", "unit", "description"],
+                        },
+                    },
+                    "keenable_queries": {"type": "array", "items": {"type": "string"}},
+                    "keenable_objective": {"type": "string"},
+                },
+                "required": [
+                    "id", "name", "role", "entity_field", "fields",
+                    "keenable_queries", "keenable_objective",
+                ],
+            },
+        },
+    },
+    "required": [
+        "task_type", "target_variable", "input_signal", "needs_bridge_join",
+        "reasoning", "join_strategy", "tables",
+    ],
+}
+
+EXTRACTION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "rows": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "entity": {"type": "string"},
+                    "evidence_id": {"type": "string"},
+                    "quote": {"type": "string"},
+                    "fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "name": {"type": "string"},
+                                "value": {
+                                    "anyOf": [
+                                        {"type": "string"},
+                                        {"type": "number"},
+                                        {"type": "boolean"},
+                                        {"type": "null"},
+                                    ]
+                                },
+                            },
+                            "required": ["name", "value"],
+                        },
+                    },
+                },
+                "required": ["entity", "evidence_id", "quote", "fields"],
+            },
+        }
+    },
+    "required": ["rows"],
+}
+
+WORD_RE = re.compile(r"[a-z0-9]+")
+NUMBER_RE = re.compile(r"[-+−–]?\d+(?:,\d{3})*(?:\.\d+)?")
+UNIT_NUM_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:mg|ml|fl\.?\s*oz|oz|g|kg|bpm|beats/min|mm\s*hg|%|mw|gw|kw|kwh|"
+    r"min|mins|minutes|hr|hrs|hours|days|months|years|usd|eur|°c|°f|ppm|ms)\b",
+    re.I,
+)
+BOILERPLATE_RE = re.compile(
+    r"\b(?:references|bibliography|acknowledg(?:e)?ments|conflict of interest|"
+    r"funding statement|cookie policy|privacy policy|sign in|subscribe to read)\b",
+    re.I,
+)
+PAYWALL_DOMAINS = {
+    "statista.com",
+    "sciencedirect.com",
+    "springer.com",
+    "nature.com",
+    "wiley.com",
+    "tandfonline.com",
+}
+
+
+def is_model_brief(brief: str) -> bool:
+    return bool(MODEL_BRIEF_RE.search(brief or ""))
+
+
+def slugify(name: str) -> str:
+    return "_".join(WORD_RE.findall((name or "").casefold()))[:64]
+
+
+def normalize_text(text: str) -> str:
+    cleaned = (text or "").replace("\u2018", "'").replace("\u2019", "'")
+    cleaned = cleaned.replace("\u201c", '"').replace("\u201d", '"')
+    cleaned = cleaned.replace("\u2013", "-").replace("\u2014", "-").replace("\u2212", "-")
+    return " ".join(cleaned.split())
+
+
+def quote_in_passage(quote: str, passage: str) -> bool:
+    q = normalize_text(quote).casefold()
+    p = normalize_text(passage).casefold()
+    if len(q) < 10:
+        return False
+    if q in p:
+        return True
+    # Strip markdown punctuation (bold/pipes/links) and check contiguous word run.
+    q_words = WORD_RE.findall(q)
+    p_words = WORD_RE.findall(p)
+    if len(q_words) < 3:
+        return False
+    q_joined = " ".join(q_words)
+    p_joined = " ".join(p_words)
+    if q_joined in p_joined:
+        return True
+    # Allow minor ellipsis/table-cell gap if >= 80% of quote tokens appear inside a short window.
+    window = max(len(q_words) + 8, int(len(q_words) * 1.5))
+    q_set = set(q_words)
+    if not q_set:
+        return False
+    best = 0
+    for idx in range(0, max(1, len(p_words) - len(q_words) + 1), 2):
+        chunk = set(p_words[idx:idx + window])
+        overlap = len(q_set & chunk)
+        if overlap > best:
+            best = overlap
+            if best / len(q_set) >= 0.85:
+                return True
+    return False
+
+
+def passage_numbers(passage: str) -> list[float]:
+    values = []
+    for raw in NUMBER_RE.findall(passage):
+        normalized = raw.replace(",", "").replace("\u2212", "-").replace("\u2013", "-")
+        try:
+            values.append(float(normalized))
+        except ValueError:
+            continue
+    return values
+
+
+def number_grounded(value: float, numbers: list[float]) -> bool:
+    target = float(value)
+    for num in numbers:
+        if abs(num - target) <= 1e-3 or abs(abs(num) - abs(target)) <= 1e-3:
+            return True
+    return False
+
+
+def select_quantitative_passages(
+    text: str,
+    terms: set[str],
+    *,
+    max_blocks: int = 5,
+    block_chars: int = 1600,
+) -> list[str]:
+    """Slice markdown into blocks and prioritize dense tables and quantitative results."""
+    if not text:
+        return []
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    blocks = []
+    current = ""
+    for para in paragraphs:
+        if len(para) > block_chars:
+            if current:
+                blocks.append(current)
+                current = ""
+            for start in range(0, len(para), block_chars - 200):
+                piece = para[start:start + block_chars].strip()
+                if len(piece) >= 120:
+                    blocks.append(piece)
+            continue
+        if len(current) + len(para) + 2 <= block_chars:
+            current = f"{current}\n\n{para}" if current else para
+        else:
+            if len(current) >= 120:
+                blocks.append(current)
+            current = para
+    if len(current) >= 120:
+        blocks.append(current)
+    if not blocks:
+        blocks = [text[:block_chars]]
+
+    scored = []
+    for idx, block in enumerate(blocks):
+        lower = block.casefold()
+        words = set(WORD_RE.findall(lower))
+        term_hits = len(words & terms)
+        unit_hits = len(UNIT_NUM_RE.findall(block))
+        num_hits = min(20, len(NUMBER_RE.findall(block)))
+        table_pipes = min(15, block.count("|"))
+        results_bonus = 4 if re.search(r"\b(results?|table\s+\d|findings?|mean|median|baseline|peak|change|per\s+serving|per\s+can)\b", lower) else 0
+        boiler_penalty = 8 if BOILERPLATE_RE.search(lower) else 0
+        score = term_hits * 2.5 + unit_hits * 3.0 + num_hits * 0.5 + table_pipes * 0.6 + results_bonus - boiler_penalty
+        scored.append((score, idx, block))
+
+    scored.sort(key=lambda item: (item[0], -item[1]), reverse=True)
+    chosen = sorted(scored[:max_blocks], key=lambda item: item[1])
+    return [block for _, _, block in chosen]
+
+
+def plan_model_dataset(brief: str, ask) -> dict:
+    """Decompose any 'build a model to predict Y from X' prompt into a composable data compilation plan."""
+    system = (
+        "You are a senior machine learning data architect. The user wants to build a predictive or analytical ML model "
+        "where a clean structured dataset does not already exist on the web.\n"
+        "Your job is to design an executable, source-grounded multi-source data compilation plan.\n\n"
+        "CRITICAL PRINCIPLE — DECOMPOSITION VIA BRIDGE VARIABLES:\n"
+        "- Ask first: does a public webpage directly list clean paired observations of BOTH the exact target Y and input signal X? "
+        "Often NO! For example, to predict 'energy drink consumed' (Y) from 'heart rate data' (X), there is no big public table "
+        "mapping individual heart rates directly to drink brands—instead, drinks have distinct measurable ingredient profiles "
+        "(caffeine_mg, serving_ml, taurine_mg, sugar_g) AND open-access clinical studies measure heart rate responses "
+        "(baseline_hr_bpm, hr_change_bpm, peak_hr_bpm, time_post_dose_min) as a function of caffeine_mg (and sometimes named drinks).\n"
+        "- Whenever direct (X, Y) observations are scarce on the open web, set needs_bridge_join=true and define EXACTLY TWO tables:\n"
+        "  1. id='primary', role='target_entities': Profiles of the target classes/entities (Y) with their distinguishing measurable "
+        "features INCLUDING the shared numeric or categorical bridge_field.\n"
+        "  2. id='secondary', role='signal_observations': Empirical studies, trials, reports, or measurements of the input signal (X) "
+        "with the EXACT SAME bridge_field name and unit so rows can be joined deterministically.\n"
+        "- Only set needs_bridge_join=false (1 table, id='primary', role='direct_records') when BOTH X and Y reliably co-occur on the same public pages.\n\n"
+        "QUERY ENGINEERING RULES:\n"
+        "- Write 2 to 3 targeted search queries per table that retrieve OPEN-ACCESS quantitative tables, structured specs, or full-text "
+        "scientific/regulatory results (e.g., use pmc.ncbi.nlm.nih.gov for open biomedical/clinical trials rather than paywalled abstracts; "
+        "use nutrition/spec charts for products; use government/registry/technical data for infrastructure/economics).\n"
+        "- NEVER copy conversational phrasing like 'I want to create a model' into search queries.\n"
+        "- Keep each table to 4 to 7 concrete, measurable snake_case fields (prefer numeric fields with explicit units).\n"
+        "- When needs_bridge_join=true, join_strategy.bridge_field MUST appear in BOTH tables' fields[] with the exact same name and unit."
+    )
+    plan = ask(system, {"model_request": brief}, MODEL_PLAN_SCHEMA, 1600)
+
+    # Normalize field names & guarantee bridge field consistency.
+    bridge = slugify(plan.get("join_strategy", {}).get("bridge_field", ""))
+    plan["join_strategy"]["bridge_field"] = bridge
+    tables = []
+    for table in plan.get("tables", [])[:2]:
+        fields = []
+        seen_names = set()
+        for f in table.get("fields", [])[:8]:
+            fname = slugify(f["name"])
+            if not fname or fname in seen_names:
+                continue
+            seen_names.add(fname)
+            fields.append({
+                "name": fname,
+                "kind": f["kind"],
+                "unit": (f.get("unit") or "").strip(),
+                "description": (f.get("description") or "").strip(),
+            })
+        entity_field = slugify(table.get("entity_field") or (fields[0]["name"] if fields else "entity"))
+        if entity_field not in seen_names:
+            fields.insert(0, {"name": entity_field, "kind": "text", "unit": "", "description": "Entity or observation name"})
+        tables.append({
+            "id": table["id"],
+            "name": table["name"].strip(),
+            "role": table["role"],
+            "entity_field": entity_field,
+            "fields": fields,
+            "keenable_queries": [q.strip()[:220] for q in table.get("keenable_queries", []) if q.strip()][:3],
+            "keenable_objective": (table.get("keenable_objective") or table["name"])[:500],
+        })
+
+    if len(tables) < 2:
+        plan["needs_bridge_join"] = False
+        plan["join_strategy"]["match_mode"] = "none"
+    plan["tables"] = tables
+    return plan
+
+
+def extract_table_rows(
+    table: dict,
+    *,
+    brief: str,
+    target_count: int,
+    bridge_field: str,
+    search_fn,
+    fetch_fn,
+    ask,
+    emit,
+    year: int | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Discover open quantitative sources via Keenable and extract verified rows for one planned table."""
+    queries = table["keenable_queries"] or [table["name"]]
+    objective = table["keenable_objective"]
+
+    urls = []
+    seen_urls = set()
+    url_titles = {}
+    for query in queries:
+        hits = search_fn(query, objective=objective, cap=10, year=year)
+        for hit in hits:
+            url = hit.get("url", "")
+            host = (urlsplit(url).hostname or "").removeprefix("www.").lower()
+            if not url or url in seen_urls or host in PAYWALL_DOMAINS:
+                continue
+            seen_urls.add(url)
+            url_titles[url] = hit.get("title") or url
+            urls.append(url)
+        if len(urls) >= 12:
+            break
+
+    if not urls:
+        return [], []
+
+    fetched = fetch_fn(urls[:10], max_chars=22000)
+    field_terms = set()
+    for f in table["fields"]:
+        field_terms.update(WORD_RE.findall(f["name"].casefold()))
+        field_terms.update(WORD_RE.findall(f["description"].casefold()))
+        field_terms.update(WORD_RE.findall(f["unit"].casefold()))
+    field_terms.update(WORD_RE.findall(table["name"].casefold()))
+    field_terms -= {"the", "and", "for", "with", "from", "that", "this", "per", "data", "value"}
+
+    by_page = []
+    saved_sources = []
+    seen_hashes = set()
+
+    for page in fetched:
+        url = page.get("url") or ""
+        text = page.get("content") or ""
+        if not url or len(text) < 200:
+            continue
+        digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+        if digest in seen_hashes:
+            continue
+        seen_hashes.add(digest)
+        title = page.get("title") or url_titles.get(url) or url
+        blocks = select_quantitative_passages(text, field_terms, max_blocks=3, block_chars=1550)
+        if not blocks:
+            continue
+        provider = (urlsplit(url).hostname or "").removeprefix("www.")
+        source_meta = {"url": url, "title": title, "provider": provider, "sha256": digest, "table": table["id"]}
+        saved_sources.append(source_meta)
+        emit("source", source={"url": url, "title": f"[{table['name']}] {title}"}, evidence_blocks=len(blocks))
+        by_page.append((source_meta, blocks))
+
+    # Round-robin across ALL fetched pages so every distinct source/study contributes passages!
+    evidence = {}
+    total_chars = 0
+    max_total_chars = 28000
+    for block_idx in range(3):
+        for source_meta, blocks in by_page:
+            if block_idx < len(blocks):
+                block = blocks[block_idx]
+                if total_chars + len(block) <= max_total_chars:
+                    eid = f"{table['id'][0].upper()}{len(evidence) + 1}"
+                    evidence[eid] = (source_meta, block)
+                    total_chars += len(block)
+
+    if not evidence:
+        return [], saved_sources
+
+    request_rows = max(16, min(32, target_count * 3))
+    emit("generate", model="model_compiler", passages=len(evidence), requested=request_rows)
+    system = (
+        f"Extract concrete, quantitative structured rows for the table '{table['name']}' from the supplied passages.\n"
+        "STRICT RULES:\n"
+        "1. Use ONLY the EXACT field names listed in table_schema.fields[]. Never invent extra field names.\n"
+        "2. For numeric fields, output a pure number (int or float) in the requested unit, matching a number explicitly "
+        "present in the cited passage. If a study states 'increased by 4.5 bpm', output 4.5; if 'decreased by 3 bpm', output -3.\n"
+        "3. Every row MUST cite one evidence_id and include a verbatim 4–25 word quote copied directly from that passage "
+        "supporting the extracted numbers/facts.\n"
+        "4. Extract rows across MANY DISTINCT sources/studies (not just one passage) so the dataset covers a wide range of values.\n"
+        "5. ONLY extract entities/arms strictly matching model_brief's domain (skip unrelated items like plain sodas, water, or zero-dose placebo arms unless explicitly requested).\n"
+        "6. If a field is genuinely absent from the passage, set its value to null—NEVER guess or fabricate numbers.\n"
+        "7. Skip rows that lack concrete measurements or lack the core signal values."
+    )
+    payload = {
+        "model_brief": brief,
+        "table_schema": {
+            "name": table["name"],
+            "role": table["role"],
+            "entity_field": table["entity_field"],
+            "bridge_field": bridge_field or None,
+            "fields": table["fields"],
+        },
+        "max_rows": request_rows,
+        "passages": [
+            {"id": eid, "title": meta["title"], "passage": block}
+            for eid, (meta, block) in evidence.items()
+        ],
+    }
+    extracted = ask(system, payload, EXTRACTION_SCHEMA, min(900 + request_rows * 240, 10_000))
+
+    field_specs = {f["name"]: f for f in table["fields"]}
+    entity_field = table["entity_field"]
+    verified_rows = []
+    seen_entities = set()
+
+    for raw in extracted.get("rows", []):
+        eid = raw.get("evidence_id")
+        if eid not in evidence:
+            continue
+        meta, passage = evidence[eid]
+        quote = normalize_text(raw.get("quote") or "")
+        if not quote_in_passage(quote, passage):
+            continue
+        nums = passage_numbers(passage)
+        entity_name = normalize_text(raw.get("entity") or "")
+        data = {}
+        for item in raw.get("fields", []):
+            fname = slugify(item.get("name", ""))
+            if fname not in field_specs:
+                continue
+            spec = field_specs[fname]
+            val = item.get("value")
+            if val is None or val == "":
+                data[fname] = None
+                continue
+            if spec["kind"] == "number":
+                if isinstance(val, bool):
+                    data[fname] = None
+                    continue
+                if isinstance(val, str):
+                    m = NUMBER_RE.search(val)
+                    if not m:
+                        data[fname] = None
+                        continue
+                    val = float(m.group(0).replace(",", "").replace("\u2212", "-").replace("\u2013", "-"))
+                if isinstance(val, (int, float)) and number_grounded(val, nums):
+                    data[fname] = int(val) if float(val).is_integer() else round(float(val), 3)
+                else:
+                    data[fname] = None
+            elif spec["kind"] == "boolean":
+                data[fname] = bool(val) if isinstance(val, bool) else None
+            else:
+                data[fname] = normalize_text(str(val))[:260]
+
+        if entity_name and not data.get(entity_field):
+            data[entity_field] = entity_name
+        if not data.get(entity_field):
+            continue
+
+        # Ensure every schema column exists (explicit null when missing).
+        for fname in field_specs:
+            data.setdefault(fname, None)
+
+        non_entity_filled = [
+            fname for fname, val in data.items()
+            if fname != entity_field and val is not None
+        ]
+        # Require meaningful empirical content!
+        if table["role"] == "signal_observations":
+            non_bridge_filled = [f for f in non_entity_filled if f != bridge_field]
+            if not non_bridge_filled:
+                continue
+        elif not non_entity_filled:
+            continue
+
+        if bridge_field and bridge_field in field_specs and data.get(bridge_field) is None:
+            if table["role"] == "target_entities":
+                continue
+
+        # Deduplicate primary entities by canonical name + bridge value so the same product isn't repeated across sources.
+        canonical_entity = slugify(re.sub(r"\([^)]*\)", "", str(data[entity_field]))) or slugify(str(data[entity_field]))
+        dedup_key = (
+            (canonical_entity, data.get(bridge_field))
+            if table["role"] == "target_entities"
+            else (canonical_entity, data.get(bridge_field), meta["url"])
+        )
+        if dedup_key in seen_entities:
+            continue
+        seen_entities.add(dedup_key)
+
+        source_ref = {
+            "url": meta["url"],
+            "title": meta["title"],
+            "provider": meta["provider"],
+            "quote": quote[:240],
+        }
+        verified_rows.append({
+            "entity": str(data[entity_field]),
+            "data": data,
+            "source": source_ref,
+            "filled_count": len(non_entity_filled),
+        })
+
+    verified_rows.sort(key=lambda r: r["filled_count"], reverse=True)
+    return verified_rows, saved_sources
+
+
+def _token_similarity(a: str, b: str) -> float:
+    ta = set(WORD_RE.findall((a or "").casefold())) - {"the", "and", "of", "for", "with", "mg", "ml", "can", "drink", "energy"}
+    tb = set(WORD_RE.findall((b or "").casefold())) - {"the", "and", "of", "for", "with", "mg", "ml", "can", "drink", "energy"}
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / min(len(ta), len(tb))
+
+
+def compile_joined_rows(
+    plan: dict,
+    primary_rows: list[dict],
+    secondary_rows: list[dict],
+    target_count: int,
+) -> list[dict]:
+    """Deterministically compile ML-ready joined records with per-field multi-source provenance."""
+    if not plan.get("needs_bridge_join") or not secondary_rows:
+        out = []
+        for idx, row in enumerate(primary_rows[:target_count], start=1):
+            field_sources = {k: row["source"] for k, v in row["data"].items() if v is not None}
+            out.append({
+                "id": f"row-{idx:04d}",
+                "data": row["data"],
+                "reference": {k: v for k, v in row["source"].items() if k != "quote"},
+                "field_sources": field_sources,
+                "origin": "model_compiled",
+            })
+        return out
+
+    join_cfg = plan.get("join_strategy") or {}
+    bridge = join_cfg.get("bridge_field") or ""
+    mode = join_cfg.get("match_mode") or "nearest_number"
+    raw_pct = float(join_cfg.get("max_numeric_diff_pct") or 0.35)
+    # Handle models emitting percentage as 0..100 (e.g. 25 -> 0.25) vs 0..1 (e.g. 0.25).
+    if raw_pct > 1.0:
+        raw_pct = raw_pct / 100.0
+    max_pct = max(0.20, min(raw_pct, 0.45))
+
+    primary_table = plan["tables"][0]
+    secondary_table = plan["tables"][1]
+    sec_entity_field = secondary_table["entity_field"]
+
+    def score_pair(p_row: dict, s_row: dict) -> tuple[int, float, str] | None:
+        # Priority 1: Direct entity mention match (e.g., clinical trial explicitly tested 'Rockstar' or 'Red Bull')
+        sim = _token_similarity(p_row["entity"], s_row["entity"])
+        if sim >= 0.6:
+            return (0, 1.0 - sim, f"Direct entity match ({p_row['entity']} <-> {s_row['entity']})")
+
+        p_val = p_row["data"].get(bridge)
+        s_val = s_row["data"].get(bridge)
+        if p_val is None or s_val is None:
+            return None
+
+        if mode == "nearest_number" and isinstance(p_val, (int, float)) and isinstance(s_val, (int, float)):
+            # Never bridge-join a positive active dose to a 0 placebo arm!
+            if (float(p_val) > 0 and float(s_val) == 0) or (float(s_val) > 0 and float(p_val) == 0):
+                return None
+            denom = max(abs(float(p_val)), abs(float(s_val)), 1.0)
+            rel_diff = abs(float(p_val) - float(s_val)) / denom
+            if rel_diff <= max_pct:
+                return (1, rel_diff, f"Bridge join on {bridge} ({p_val} <-> {s_val}, Δ={round(rel_diff * 100)}%)")
+            return None
+
+        p_str = normalize_text(str(p_val)).casefold()
+        s_str = normalize_text(str(s_val)).casefold()
+        if mode == "exact_text" and p_str == s_str:
+            return (1, 0.0, f"Exact bridge join on {bridge} ({p_val})")
+        tok = _token_similarity(p_str, s_str)
+        if tok >= 0.5:
+            return (1, 1.0 - tok, f"Bridge join on {bridge} ({p_val} <-> {s_val})")
+        return None
+
+    def merge_pair(p_row: dict, s_row: dict, join_basis: str, row_num: int) -> dict:
+        merged = {}
+        field_sources = {}
+        for k, v in p_row["data"].items():
+            merged[k] = v
+            if v is not None:
+                field_sources[k] = p_row["source"]
+        for k, v in s_row["data"].items():
+            target_key = f"study_{k}" if k in merged else k
+            if k == sec_entity_field and target_key == k:
+                target_key = f"matched_{k}"
+            merged[target_key] = v
+            if v is not None:
+                field_sources[target_key] = s_row["source"]
+        merged["join_basis"] = join_basis
+        return {
+            "id": f"row-{row_num:04d}",
+            "data": merged,
+            "reference": {k: v for k, v in p_row["source"].items() if k != "quote"},
+            "secondary_reference": {k: v for k, v in s_row["source"].items() if k != "quote"},
+            "field_sources": field_sources,
+            "origin": "model_compiled_joined",
+        }
+
+    # Build candidate joins; prefer distinct primary entities first, then diversify secondary studies.
+    used_pairs = set()
+    secondary_usage = {i: 0 for i in range(len(secondary_rows))}
+    compiled = []
+
+    # Round 1: Best match for each primary entity (diversity across target classes!)
+    for p_idx, p_row in enumerate(primary_rows):
+        if len(compiled) >= target_count:
+            break
+        candidates = []
+        for s_idx, s_row in enumerate(secondary_rows):
+            res = score_pair(p_row, s_row)
+            if res is not None:
+                tier, dist, basis = res
+                # Slight tie-breaker to spread across distinct clinical/empirical studies.
+                candidates.append((tier, dist + secondary_usage[s_idx] * 0.06, -s_row["filled_count"], s_idx, basis))
+        if not candidates:
+            continue
+        candidates.sort()
+        _, _, _, best_s, basis = candidates[0]
+        used_pairs.add((p_idx, best_s))
+        secondary_usage[best_s] += 1
+        compiled.append(merge_pair(p_row, secondary_rows[best_s], basis, len(compiled) + 1))
+
+    # Round 2: If more rows requested, add additional distinct verified (primary, secondary) empirical pairings.
+    if len(compiled) < target_count:
+        extra = []
+        for p_idx, p_row in enumerate(primary_rows):
+            for s_idx, s_row in enumerate(secondary_rows):
+                if (p_idx, s_idx) in used_pairs:
+                    continue
+                res = score_pair(p_row, s_row)
+                if res is not None:
+                    tier, dist, basis = res
+                    extra.append((tier, dist, -s_row["filled_count"], p_idx, s_idx, basis))
+        extra.sort()
+        for _, _, _, p_idx, s_idx, basis in extra:
+            if len(compiled) >= target_count:
+                break
+            used_pairs.add((p_idx, s_idx))
+            compiled.append(merge_pair(primary_rows[p_idx], secondary_rows[s_idx], basis, len(compiled) + 1))
+
+    # Fallback if tolerance was too strict: join closest numeric match regardless of max_pct (explicitly noted).
+    if not compiled and primary_rows and secondary_rows and mode == "nearest_number":
+        for p_idx, p_row in enumerate(primary_rows[:target_count]):
+            p_val = p_row["data"].get(bridge)
+            if not isinstance(p_val, (int, float)):
+                continue
+            numeric_secs = [
+                (abs(float(p_val) - float(s["data"][bridge])), s_idx, s)
+                for s_idx, s in enumerate(secondary_rows)
+                if isinstance(s["data"].get(bridge), (int, float))
+            ]
+            if numeric_secs:
+                numeric_secs.sort(key=lambda x: x[0])
+                diff, s_idx, s_row = numeric_secs[0]
+                basis = f"Nearest bridge join on {bridge} ({p_val} <-> {s_row['data'][bridge]}, Δ={round(diff, 1)})"
+                compiled.append(merge_pair(p_row, s_row, basis, len(compiled) + 1))
+
+    return compiled
