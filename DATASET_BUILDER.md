@@ -59,3 +59,11 @@ Claude receives the brief and selected review fields or evidence. The exported
 data retains the full imported fields. Validation checks dates, evidence
 quotes, and duplicates. The manifest records the number of imported, reused,
 and generated rows, Claude usage, estimated spend, and why the build stopped.
+
+The fMRI, Alabama county and Rovaniemi example buttons use pinned Atlas data.
+They work with both budgets set to zero. The exported manifest describes the
+join and links to the source files. For the fMRI example, ask “only faces”
+or “make it 10 rows” in the same conversation. Each row represents a volume
+window and the events that overlap it. The scan acquisition date is unknown.
+The budget panel shows estimated provider spend and Claude response/token
+counts. Responses with unusable output still consume tokens and count.

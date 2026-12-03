@@ -15,6 +15,9 @@ const newConversation = document.querySelector('#new-conversation');
 const stageItems = [...document.querySelectorAll('[data-stage]')];
 
 const examples = {
+  fmri: 'Join Haxby fMRI volumes with stimulus events.',
+  county: 'Join Alabama air quality with asthma prevalence in 2022.',
+  rail: 'Join Rovaniemi train arrivals with station metadata.',
   math: 'Combine grade school math word problems with answers from openai/gsm8k and ChilleD/SVAMP.',
   nike: 'Get a dataset of both positive and negative tweets about Nike.',
   gdal: 'Build a dataset of practical GDAL vector repair tasks. Cover reprojecting coordinates, assigning a missing CRS, and fixing invalid geometries.',
@@ -127,6 +130,19 @@ function formatSpend(costs) {
   return `Keenable ${usd.format(Number(costs.keenable))} · Claude ${usd.format(Number(costs.claude))} estimated spend`;
 }
 
+function showUsage(receipt) {
+  const panel = document.querySelector('#usage');
+  const costs = receipt.estimated_api_costs_usd;
+  const tokens = receipt.claude_usage;
+  if (!costs || !tokens || receipt.claude_calls == null) {
+    panel.hidden = true;
+    return;
+  }
+  const calls = receipt.claude_calls;
+  panel.textContent = `${formatSpend(costs)} · ${calls} Claude ${calls === 1 ? 'response' : 'responses'} · ${tokens.input_tokens.toLocaleString()} input tokens · ${tokens.output_tokens.toLocaleString()} output tokens`;
+  panel.hidden = false;
+}
+
 function showDownloads(id) {
   document.querySelector('#dataset-link').href = `/download/${id}/dataset.jsonl`;
   document.querySelector('#manifest-link').href = `/download/${id}/manifest.json`;
@@ -138,6 +154,7 @@ fetch('/latest-build').then((response) => response.ok ? response.json() : null).
     counts.textContent = `Latest export has ${latest.rows.toLocaleString()} rows.`;
     for (const row of latest.preview || []) renderRow(row);
     showDownloads(latest.id);
+    showUsage(latest);
   }
 }).catch(() => {});
 
@@ -189,6 +206,12 @@ function renderEvent(data) {
       activity.textContent = data.follow_up ? 'Checking the previous export for matching rows…' : 'Looking for reusable datasets…';
       rowCount.value = data.requested;
       sessionStorage.setItem('dataset-rows', String(data.requested));
+      break;
+    case 'atlas':
+      activity.textContent = `${data.available} matching snapshot rows. ${data.join}`;
+      break;
+    case 'usage':
+      showUsage(data);
       break;
     case 'dataset_source': {
       if (sourceList.childElementCount >= previewLimit) break;
@@ -268,13 +291,15 @@ function renderEvent(data) {
       if (reasons[reason]) activity.textContent += ` · ${reasons[reason]}`;
       if (rows > previewLimit) counts.textContent += ` · Showing the first ${previewLimit}`;
       showDownloads(id);
+      showUsage(data.manifest);
       previousBuild = id;
       sessionStorage.setItem('dataset-conversation-build', id);
       const parts = [];
       if (data.manifest.imported_rows) parts.push(`${data.manifest.imported_rows} imported`);
       if (data.manifest.reused_rows) parts.push(`${data.manifest.reused_rows} reused`);
       if (data.manifest.generated_rows) parts.push(`${data.manifest.generated_rows} generated`);
-      addMessage('response', `Exported ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.`);
+      const join = data.manifest.atlas_snapshot?.join;
+      addMessage('response', `${join ? join + ' ' : ''}Exported ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.`);
       break;
     }
     case 'error':
@@ -301,6 +326,7 @@ form.addEventListener('submit', async (event) => {
   status.className = 'status running';
   sourceList.replaceChildren();
   outputRows.replaceChildren();
+  document.querySelector('#usage').hidden = true;
   downloads.hidden = true;
   accepted = 0;
   rejected = 0;

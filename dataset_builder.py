@@ -13,7 +13,8 @@ import tempfile
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Callable
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +22,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import atlas_recipes
 import dataset_catalog
 
 ROOT = Path(__file__).resolve().parent
@@ -82,6 +84,20 @@ class Spend:
     def charge(self, cost: Decimal):
         self.check(cost)
         self.spent += cost
+
+
+@dataclass
+class ClaudeSpend(Spend):
+    calls: int = 0
+    tokens: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
+    on_update: Callable = lambda: None
+
+    def record(self, usage, cost):
+        self.calls += 1
+        for name in self.tokens:
+            self.tokens[name] += usage.get(name, 0)
+        self.spent += cost
+        self.on_update()
 
 
 def parse_budget(provider: str, value, default: Decimal) -> Decimal:
@@ -488,7 +504,7 @@ SELECTION_SCHEMA = {
 }
 
 
-def model_json(system: str, user_text: str, schema: dict, max_tokens: int, key: str, spend: Spend):
+def model_json(system: str, user_text: str, schema: dict, max_tokens: int, key: str, spend: ClaudeSpend):
     input_rate, output_rate = MODEL_PRICES[MODEL]
     spend.check((input_rate * (len(user_text.encode()) + 4500) + output_rate * max_tokens) / 1_000_000)
     thinking = {"thinking": {"type": "disabled"}} if MODEL == "claude-haiku-5-5" else {}
@@ -502,7 +518,8 @@ def model_json(system: str, user_text: str, schema: dict, max_tokens: int, key: 
         }, timeout=120,
     )
     usage = response.get("usage", {})
-    spend.spent += (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
+    cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
+    spend.record(usage, cost)
     if response.get("stop_reason") == "max_tokens":
         raise BuildError("Claude reached the output budget for this batch.")
     try:
@@ -834,14 +851,33 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         keenable_budget = combined * Decimal("0.90")
         claude_budget = combined - keenable_budget
     keenable_spend = Spend("Keenable", parse_budget("Keenable", keenable_budget, DEFAULT_KEENABLE_BUDGET))
-    claude_spend = Spend("Claude", parse_budget("Claude", claude_budget, DEFAULT_CLAUDE_BUDGET))
-    if not claude_spend.limit:
-        raise BudgetLimit("Claude", " before any rows passed validation")
-    if MODEL not in MODEL_PRICES:
-        raise BuildError("Choose a supported Claude model so the API budget can be estimated.")
-    key = credential("ANTHROPIC_API_KEY", "anthropic-key")
-    if not key:
-        raise BuildError("Set ANTHROPIC_API_KEY on the server to enable generation.")
+    claude_spend = ClaudeSpend("Claude", parse_budget("Claude", claude_budget, DEFAULT_CLAUDE_BUDGET))
+    def receipt():
+        return {"claude_calls": claude_spend.calls, "claude_usage": claude_spend.tokens.copy(),
+                "estimated_api_costs_usd": {"keenable": str(keenable_spend.spent), "claude": str(claude_spend.spent)}}
+
+    claude_spend.on_update = lambda: emit("usage", **receipt())
+    recipe = atlas_recipes.recipe_for(brief)
+    stimulus = None
+    if previous:
+        prior = json.loads((previous / "manifest.json").read_text(encoding="utf-8"))
+        snapshot = prior.get("atlas_snapshot")
+        if snapshot:
+            stimulus = snapshot.get("stimulus")
+            if filter_only and snapshot["recipe"] == "fmri" and atlas_recipes.stimulus_filter(message):
+                recipe = "fmri"
+                stimulus = atlas_recipes.stimulus_filter(message)
+                brief = atlas_recipes.RECIPES[recipe][0]
+            elif filter_only:
+                raise BuildError("For this snapshot, change the row count or filter fMRI by stimulus, for example ‘only faces’.")
+    if not recipe:
+        if not claude_spend.limit:
+            raise BudgetLimit("Claude", " before any rows passed validation")
+        if MODEL not in MODEL_PRICES:
+            raise BuildError("Choose a supported Claude model so the API budget can be estimated.")
+        key = credential("ANTHROPIC_API_KEY", "anthropic-key")
+        if not key:
+            raise BuildError("Set ANTHROPIC_API_KEY on the server to enable generation.")
     years = detect_years(brief)
     posts = is_tweet_prompt(brief)
     if years and (years[0] < 1990 or years[-1] > datetime.now(timezone.utc).year):
@@ -852,9 +888,9 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
     seen = set()
     used_evidence = set()
     saved_sources = {}
-    accepted = rejected = calls = imported_count = reused_count = inspected_prior = 0
+    accepted = rejected = imported_count = reused_count = inspected_prior = 0
     rows_are_tabular = False
-    usage = {"input_tokens": 0, "output_tokens": 0}
+    atlas_snapshot = None
     remaining_labels = None
     stop_reason = "sources_exhausted"
     budget_provider = None
@@ -873,7 +909,19 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             try:
                 emit("catalog", follow_up=previous is not None, brief=brief, requested=count)
                 candidates = [("reused", reusable_rows(previous))]
-                if not years and not filter_only:
+                if recipe:
+                    records, references, atlas_snapshot = atlas_recipes.materialize(recipe, stimulus)
+                    saved_sources.update({(ref["url"], None): ref for ref in references})
+                    emit("atlas", join=atlas_snapshot["join"], available=len(records))
+                    rows_are_tabular = True
+                    candidates = []
+                    for entry in records[:count]:
+                        accepted += 1
+                        row = {"id": f"row-{accepted:04d}", **entry}
+                        export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                        emit("row", row=row)
+                    imported_count = accepted
+                elif not years and not filter_only:
                     candidates.append(("imported", existing_rows(brief, count, emit, posts)))
                 seen_candidates = set()
                 for origin, stream in candidates:
@@ -894,13 +942,10 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                         if not batch:
                             break
                         emit("review", count=len(batch), origin=origin)
-                        selected, review_usage = select_existing(brief, batch, key, claude_spend)
+                        selected, _ = select_existing(brief, batch, key, claude_spend)
                         if origin == "reused":
                             inspected_prior += len(batch)
-                        calls += 1
                         checked += len(batch)
-                        for name in usage:
-                            usage[name] += review_usage.get(name, 0)
                         rejected += len(batch) - len(selected)
                         misses = 0 if selected else misses + 1
                         for index in sorted(selected):
@@ -953,9 +998,6 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                     batch_size = min(BATCH_ROWS, count - accepted)
                     emit("generate", model=MODEL, passages=len(evidence), requested=batch_size)
                     generated = generate(brief, batch_size, years, evidence, key, claude_spend, remaining_labels)
-                    calls += 1
-                    for name in usage:
-                        usage[name] += generated["usage"].get(name, 0)
                     rows, skipped = validate(generated["rows"], evidence, years, batch_size, emit,
                                              seen=seen, offset=accepted, remaining_labels=remaining_labels)
                     rejected += skipped
@@ -971,16 +1013,21 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                         stop_reason = "target_reached"
                         break
             except BudgetLimit as error:
+                emit("usage", **receipt())
                 stop_reason = "budget_reached"
                 budget_provider = error.provider
             except BuildError as error:
+                emit("usage", **receipt())
                 if not accepted:
                     raise
                 stop_reason = "provider_error"
                 emit("source_warning", message=str(error))
         if not accepted:
+            emit("usage", **receipt())
             if stop_reason == "budget_reached":
                 raise BudgetLimit(budget_provider, " before any rows passed validation")
+            if recipe:
+                raise BuildError("The snapshot has no volumes matching that stimulus.")
             if filter_only and inspected_prior:
                 raise BuildError("Claude found no rows in the previous export that match that filter.")
             if posts:
@@ -990,12 +1037,11 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             raise BuildError("No generated rows passed the source checks. Try a narrower brief.")
         manifest = {
             "id": run_id, "brief": brief, "message": message, "created_at": datetime.now(timezone.utc).isoformat(),
-            "model": MODEL, "years": years, "requested_rows": count, "rows": accepted,
-            "rejected_rows": rejected, "claude_usage": usage, "claude_calls": calls,
+            "model": None if recipe else MODEL, "years": years, "requested_rows": count, "rows": accepted,
+            "rejected_rows": rejected, **receipt(),
             "sources": list(saved_sources.values()), "stop_reason": stop_reason,
             "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
             "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),
-            "estimated_api_costs_usd": {"keenable": str(keenable_spend.spent), "claude": str(claude_spend.spent)},
             "api_budgets_usd": {"keenable": str(keenable_spend.limit), "claude": str(claude_spend.limit)},
             "budget_provider": budget_provider,
             "row_type": "post_sentiment" if posts else "records" if rows_are_tabular else "question_answer",
@@ -1003,7 +1049,8 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             "generated_rows": accepted - imported_count - reused_count,
             "previous_build_id": previous.name if previous else None,
             "duration_seconds": round(time.monotonic() - started, 2),
-            "date_basis": "release_as_of" if from_archive else "publication_year" if years else "current",
+            **({"atlas_snapshot": atlas_snapshot} if recipe else {}),
+            "date_basis": "source_snapshot" if recipe else "release_as_of" if from_archive else "publication_year" if years else "current",
         }
         (build_directory / "manifest.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

@@ -18,8 +18,8 @@
   </header>
   <main>
     <section class="intro">
-      <h1>Build a dataset from a brief.</h1>
-      <p>Combine existing data, check it against your brief, then fill gaps from the public web.</p>
+      <h1>What dataset do you need?</h1>
+      <p>Describe the sources to combine. Preview the rows, then ask for a different cut.</p>
     </section>
     <div class="layout">
       <section class="brief-panel" aria-labelledby="brief-heading">
@@ -32,6 +32,9 @@
           <label class="sr-only" for="brief">Describe or refine the dataset</label>
           <textarea id="brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What data do you need?"></textarea>
           <div class="examples" aria-label="Example prompts">
+            <button type="button" class="example" data-example="fmri">Join fMRI and stimuli</button>
+            <button type="button" class="example" data-example="county">Join air quality and asthma</button>
+            <button type="button" class="example" data-example="rail">Join train arrivals and stations</button>
             <button type="button" class="example" data-example="math">Merge math datasets</button>
             <button type="button" class="example" data-example="nike">Try Nike sentiment</button>
             <button type="button" class="example" data-example="gdal">Try GDAL repair</button>
@@ -47,7 +50,7 @@
             <button id="submit" class="primary" type="submit">Build dataset</button>
           </div>
         </form>
-        <p class="format-note">Keenable covers search and page fetches. Claude covers generation. A build stops when either estimated budget is reached.</p>
+        <p class="format-note">The three snapshot joins run locally at $0. Other builds can use Keenable for sources and Claude for row review or generation. A build stops when either estimated budget is reached.</p>
       </section>
 
       <section class="run-panel" aria-labelledby="run-heading">
@@ -62,6 +65,7 @@
           <li data-stage="validate">Validate</li>
         </ol>
         <p id="activity" class="activity" role="status">Describe the dataset to start a build.</p>
+        <p id="usage" class="format-note" aria-label="API usage" hidden></p>
         <ul id="sources" class="sources" aria-label="Source pages"></ul>
       </section>
     </div>
