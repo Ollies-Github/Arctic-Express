@@ -17,6 +17,7 @@ import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from prepare_counties import QUERY as COUNTY_SOURCE
+from retinal_evidence import PUBLISHER as IDRID, retinal_facts
 from release_watch import compare as compare_release
 from record_evidence import SUPPORTED as RECORD_CHECKS, check_record
 
@@ -94,7 +95,7 @@ def evidence(topic, release=None):
         "county": COUNTY_SOURCE,
         "coast": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750",
         "mri": "https://openneuro.org/datasets/ds004712/versions/2.0.1",
-        "retina": "https://idrid.grand-challenge.org/Data/",
+        "retina": IDRID,
         "ecg": "https://physionet.org/content/ptb-xl/1.0.3/",
         "wind": "https://energy.usgs.gov/uswtdb/api-doc",
     }[topic]
@@ -105,14 +106,25 @@ def evidence(topic, release=None):
     target = next(
         (h["url"] for h in hits if h["url"].rstrip("/") == pinned.rstrip("/")), pinned
     )
-    page = run(["fetch", target, "--max-chars", "900", "--max-age-hours", "0"])
+    max_chars = "18000" if topic == "retina" else "900"
+    page = run(["fetch", target, "--max-chars", max_chars, "--max-age-hours", "0"])
     if not page.get("content"):
         raise ValueError("The publisher page could not be fetched.")
     return {
         "title": page.get("title") or query,
         "url": target,
         "search_candidates": len(hits),
-        "excerpt": page["content"],
+        "excerpt": page["content"][:900],
+        **(
+            {
+                "criteria": retinal_facts(
+                    page["content"],
+                    current=not page.get("stale") and not page.get("truncated"),
+                )
+            }
+            if topic == "retina"
+            else {}
+        ),
         "retrieved": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
 
@@ -232,6 +244,10 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
                 "description": "YYYY-MM acquisition month, or empty",
             },
             "version": {"type": "string", "enum": ["", "5.3.0.3", "5.6.1.1"]},
+            "require_cc_by": {
+                "type": "boolean",
+                "description": "Require an explicit publisher statement of CC BY 4.0 for the selected dataset.",
+            },
             "full_aqi_year": {
                 "type": "boolean",
                 "description": "County collection only. Require an EPA AQI value for every day in 2022.",
@@ -258,6 +274,7 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
             "version",
             "over_15_minutes",
             "full_aqi_year",
+            "require_cc_by",
             "paired",
             "independent",
             "unresolved",
@@ -279,6 +296,7 @@ def parse_brief(prompt, model="claude-haiku-5-5", context=None):
         "For that fixed departure period leave month empty. Use month only for requests explicitly restricting the month of observed arrivals. Set over_15_minutes for strictly more than 15 minutes late. Preserve other delay thresholds in unresolved. Other supported joins are "
         "IDRiD diabetic retinopathy (DR) photographs to their DR severity grades and segmentation task images, ECG AFIB labels to fold 10 waveforms, turbines to plant registry, and June 1 2022 observed water levels at The Battery to six-minute tide predictions. "
         "For example, labelled DR photos acquired in June 2022 combined with severity grades has topics=[retina], month=2022-06, unresolved=[]. DR is the dataset domain, and its DR severity grades ARE supported. A request for tumour masks in MRI is unsupported. "
+        "Set require_cc_by for explicit CC BY 4.0 requirements. The app verifies the current IDRiD publisher statement. Other licensing, specific commercial uses, or consent requirements remain unresolved. "
         "Preserve every unsupported restriction in unresolved, including unspecified X, disease labels for MRI, "
         "publication dates, exact days, ranges or years without month, other join targets, and ambiguous requests. "
         "Multiple modalities may be alternatives. Never imply subjects in separate datasets can be linked."
@@ -344,6 +362,14 @@ def run_one_job():
     brief = json.loads(raw_brief)
     try:
         publisher = evidence(brief["collection"], brief.get("source_version"))
+        if brief.get("requirements", {}).get("require_cc_by") and not any(
+            fact["field"] == "Stated usage terms" and fact["status"] == "Documented"
+            for fact in publisher.get("criteria", [])
+        ):
+            brief["records"] = []
+            brief["decision"] = (
+                "Needs confirmation: current publisher evidence could not confirm the requested CC BY 4.0 terms."
+            )
         result = {
             "manifest": brief,
             "publisher_check": publisher,

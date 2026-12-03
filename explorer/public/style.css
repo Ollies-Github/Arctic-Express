@@ -633,3 +633,28 @@ details input {
 .comparison #scores {
   margin-bottom: 1.4rem;
 }
+.publisher-criteria {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.6fr) 2fr;
+  margin: 1rem 0;
+}
+.publisher-criteria dt,
+.publisher-criteria dd {
+  border-top: 1px solid var(--line);
+  padding: 0.65rem 0;
+}
+.publisher-criteria dt {
+  font-weight: 650;
+}
+.publisher-criteria dd {
+  margin: 0;
+  padding-left: 0.75rem;
+}
+.publisher-criteria small,
+.publisher-criteria q,
+.publisher-criteria a {
+  display: block;
+}
+.publisher-criteria q {
+  color: var(--muted);
+}

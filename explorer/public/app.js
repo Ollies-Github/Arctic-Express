@@ -99,6 +99,7 @@ let catalog,
   unresolved = [],
   joined = null,
   previousEvidence = null,
+  evidenceRequest = 0,
   checkedRecord = null,
   checkTicket = 0,
   viewRows = [],
@@ -134,7 +135,7 @@ function reset() {
   $("watchresult").replaceChildren();
   $("watchrelease").checked = false;
   for (const id of ["month", "version"]) $(id).value = "";
-  for (const id of ["paired", "independent", "over15", "completeyear"])
+  for (const id of ["paired", "independent", "over15", "completeyear", "ccby"])
     $(id).checked = false;
   unresolved = [];
   joined = null;
@@ -145,6 +146,8 @@ function reset() {
 }
 function selectTopic(key, updatePrompt = true) {
   topic = key;
+  evidenceRequest++;
+  $("refresh").disabled = false;
   reset();
   notice("");
   $("alternatives").replaceChildren();
@@ -249,6 +252,7 @@ function render() {
   $("modality").textContent = s.type.toUpperCase();
   $("release").textContent = s.release;
   $("versions").hidden = topic !== "mri";
+  $("licensefilter").hidden = topic !== "retina";
   $("countyfilter").hidden = topic !== "county";
   $("railfilter").hidden = topic !== "rail";
   $("monthlabel").textContent =
@@ -299,6 +303,21 @@ function render() {
   let reason = s.why;
   if ($("version").value && key === "mri")
     found = found.filter((r) => r.value === $("version").value);
+
+  if (key === "retina" && $("ccby").checked) {
+    if (
+      previousEvidence?.criteria?.some(
+        (c) => c.field === "Stated usage terms" && c.status === "Documented",
+      )
+    )
+      reason += " The publisher states CC BY 4.0.";
+    else {
+      found = [];
+      gaps.push(
+        "Needs confirmation: the current publisher check must document CC BY 4.0.",
+      );
+    }
+  }
 
   if (key === "county" && $("completeyear").checked) {
     found = found.filter((r) => r.days_with_aqi === 365);
@@ -490,6 +509,7 @@ function report() {
       topic === "mri" ? catalog.releases[$("snapshot").value].source : null,
     requirements: {
       month: $("month").value,
+      ...(topic === "retina" ? { require_cc_by: $("ccby").checked } : {}),
       ...(topic === "county"
         ? { full_aqi_year: $("completeyear").checked }
         : {}),
@@ -637,6 +657,7 @@ function finishTurn(entry, question, f, local) {
     spec[topic].name,
     f.version ? "software " + f.version : "",
     f.month || "",
+    f.require_cc_by ? "publisher-stated CC BY 4.0" : "",
     f.full_aqi_year ? "365 days with AQI" : "",
     f.over_15_minutes ? "over 15 minutes late" : "",
     f.paired ? "paired participants" : "",
@@ -655,6 +676,10 @@ function finishTurn(entry, question, f, local) {
     ),
     element("p", snapshot.decision),
   );
+  if (topic === "retina" && f.require_cc_by && previousEvidence)
+    entry.turn.append(
+      link("Read the publisher’s license statement ↗", previousEvidence.url),
+    );
   if (viewRows.length) {
     const matches = element("details");
     const sample = snapshot.records.slice(0, 5);
@@ -732,6 +757,34 @@ function usageLabel(u) {
   );
 }
 
+function publisherEvidence(publisher) {
+  const box = document.createElement("div");
+  box.append(link(publisher.title || "Publisher record", publisher.url));
+  if (publisher.criteria?.length) {
+    const list = element("dl");
+    list.className = "publisher-criteria";
+    for (const criterion of publisher.criteria) {
+      const field = element("dt", criterion.field);
+      field.append(element("small", criterion.status));
+      const detail = element("dd", criterion.summary);
+      if (criterion.excerpt) detail.append(element("q", criterion.excerpt));
+      if (criterion.target)
+        detail.append(
+          link(
+            criterion.section === "License"
+              ? "Read license ↗"
+              : "Publisher download ↗",
+            criterion.target,
+          ),
+        );
+      list.append(field, detail);
+    }
+    box.append(list);
+  } else box.append(element("p", publisher.excerpt));
+  box.append(element("small", "Retrieved " + publisher.retrieved));
+  return box;
+}
+
 function renderPurchasedReport(report) {
   const panel = $("deliveryresult");
   const { manifest, coverage, publisher_check: publisher } = report;
@@ -754,9 +807,7 @@ function renderPurchasedReport(report) {
   }
   panel.append(
     element("h3", "Publisher evidence"),
-    link(publisher.title || "Publisher record", publisher.url),
-    element("p", publisher.excerpt),
-    element("small", "Retrieved " + publisher.retrieved),
+    publisherEvidence(publisher),
   );
   if (report.sample_check) {
     const sample = element("section");
@@ -977,9 +1028,12 @@ async function init() {
     render();
   };
   $("download").onclick = () => download(report(), topic + "-manifest.json");
-  $("refresh").onclick = async () => {
+  async function refreshEvidence() {
+    const ticket = ++evidenceRequest;
     const key = topic;
     $("refresh").disabled = true;
+    previousEvidence = null;
+    if (key === "retina" && $("ccby").checked) render();
     $("live").textContent = "Searching the publisher and fetching its page…";
     try {
       const e = await post("/api/evidence", {
@@ -988,22 +1042,23 @@ async function init() {
       });
       apiUsage.keen += 2;
       refreshUsage();
-      if (key === topic) {
+      if (ticket === evidenceRequest && key === topic) {
         previousEvidence = e;
-        $("live").replaceChildren(
-          link(e.title, e.url),
-          element("p", e.excerpt),
-          element(
-            "small",
-            "Fetched " + e.retrieved + " · record manifest is pinned.",
-          ),
-        );
+        if (key === "retina" && $("ccby").checked) render();
+        $("live").replaceChildren(publisherEvidence(e));
       }
     } catch (e) {
-      if (key === topic) $("live").textContent = e.message;
+      if (ticket === evidenceRequest && key === topic)
+        $("live").textContent = e.message;
     } finally {
-      $("refresh").disabled = false;
+      if (ticket === evidenceRequest) $("refresh").disabled = false;
     }
+  }
+  $("refresh").onclick = refreshEvidence;
+  $("ccby").onchange = () => {
+    pendingBrief++;
+    render();
+    if ($("ccby").checked) refreshEvidence();
   };
   $("buy").onclick = async () => {
     const b = $("buy");
@@ -1102,16 +1157,21 @@ async function init() {
         entry.turn.append(element("small", usageLabel(f.usage)));
         return;
       }
-      const applyTopic = (k) => {
+      const applyTopic = async (k) => {
         if (exact || k !== topic) selectTopic(k, false);
         else $("alternatives").replaceChildren();
         $("month").value = f.month || "";
         $("version").value = k === "mri" ? f.version || "" : "";
+        $("ccby").checked = k === "retina" && !!f.require_cc_by;
         $("paired").checked = k === "mri" && !!f.paired;
         $("completeyear").checked = k === "county" && !!f.full_aqi_year;
         $("over15").checked = k === "rail" && !!f.over_15_minutes;
         $("independent").checked = !!f.independent;
-        unresolved = f.unresolved || [];
+        unresolved = [...(f.unresolved || [])];
+        if (k !== "retina" && f.require_cc_by)
+          unresolved.push(
+            "Publisher-stated CC BY 4.0 needs confirmation for this collection.",
+          );
         notice(
           (exact ? "Preset applied. " : "Anthropic interpreted the brief. ") +
             "Review the requirements before exporting.",
@@ -1128,8 +1188,14 @@ async function init() {
           }
         }
         render();
+        if ($("ccby").checked) await refreshEvidence();
       };
-      applyTopic(f.topics[0]);
+      await applyTopic(f.topics[0]);
+      if (stamp !== pendingBrief) {
+        entry.status.textContent =
+          "The workspace changed before this answer was applied.";
+        return;
+      }
       finishTurn(entry, brief, f, !!exact);
       $("brief").value = "";
       $("brief").placeholder = "Ask a follow-up or describe another dataset…";

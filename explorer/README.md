@@ -43,6 +43,10 @@ Open [Alabama counties](http://127.0.0.1:8731/#county). Ask “Combine Alabama c
 
 Run `python3 explorer/prepare_counties.py` to rebuild from the [EPA annual file](https://aqs.epa.gov/aqsweb/airdata/annual_aqi_by_county_2022.zip) and [CDC county estimates](https://data.cdc.gov/resource/fu4u-a9bh.json?stateabbr=AL&year=2022&measureid=CASTHMA&datavaluetypeid=CrdPrv). The loader stops on missing or ambiguous keys in the EPA selection.
 
+## Check retinal labels and reuse terms
+
+In [Retinal imaging](http://127.0.0.1:8731/#retina), select **Publisher states CC BY 4.0**. Keenable retrieves the IDRiD authors’ data page. Atlas checks its reviewed sections for image format, grading, lesion masks, download route and license, and includes the findings in the export and coverage report. A changed, missing, stale or incomplete license section leaves the license requirement unconfirmed. Image-level acquisition dates still require separate evidence. A paid report rechecks the statement when it runs. [IDRiD authors’ data description](https://idrid.grand-challenge.org/Data/)
+
 ## Measure shortlist time and errors
 
 [Compare sourcing time](http://127.0.0.1:8731/comparison.html) gives two people the same Alabama county brief. Run both attempts in the same browser tab, handing it to a new participant between attempts. Each person starts their own timer. Both get the publisher files, and one randomly assigned workflow also gets Atlas. The first submission ends each timer. The comparison reveals the answer key only after both submit, lists missing and extra counties and incorrect values, and exports both submissions and timings. Drafts and timers survive a refresh in this tab. The facilitator should use participants unfamiliar with the brief, without sharing answers. A single pair measures two observed attempts. Repeat with more participants to estimate typical time and accuracy.
