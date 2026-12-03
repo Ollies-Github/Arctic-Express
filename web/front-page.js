@@ -3,17 +3,24 @@ import {renderTide} from './tide-print.mjs';
 export function setupFrontPage(brief) {
   function markStarter() {
     for (const button of document.querySelectorAll('[data-brief]')) {
-      button.classList.toggle('chosen', button.dataset.brief === brief.value);
+      const selected = button.dataset.brief === brief.value;
+      button.classList.toggle('chosen', selected);
+      if (button.dataset.example === 'launch') {
+        document.getElementById('launch-preview').hidden = !selected;
+        document.getElementById('tide-preview').hidden = selected;
+      }
     }
   }
   for (const button of document.querySelectorAll('[data-brief]')) {
     button.addEventListener('click', () => {
       brief.value = button.dataset.brief;
+      if (button.dataset.rows) document.getElementById('row-count').value = button.dataset.rows;
       brief.dispatchEvent(new Event('input', {bubbles: true}));
       brief.focus();
     });
   }
   brief.addEventListener('input', markStarter);
+  markStarter();
 
   const get = id => document.getElementById(id);
   const surface = get('tide-surface');

@@ -1,0 +1,132 @@
+{
+  "product": "Hades II",
+  "release": "2025-09-25",
+  "release_source": "https://www.supergiantgames.com/blog/hades2-faq/",
+  "retrieved_at": "2026-12-03T15:19:40+00:00",
+  "capture_method": "Retrospective public API snapshot. Steam reviews can be edited. No historical page capture or monitor was used for this sample.",
+  "review_scope": "English reviews by Steam purchasers, grouped by the UTC day the review was created.",
+  "pageview_scope": "User-agent-classified views of the English Wikipedia article across all access methods.",
+  "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250918/20251002",
+  "rows": [
+    {
+      "date_utc": "2025-09-18",
+      "pageviews": 3102,
+      "recommended": 26,
+      "not_recommended": 0,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758153600%2C%22date_range_end%22%3A1758239999%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250918/20250918"
+    },
+    {
+      "date_utc": "2025-09-19",
+      "pageviews": 3214,
+      "recommended": 29,
+      "not_recommended": 0,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758240000%2C%22date_range_end%22%3A1758326399%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250919/20250919"
+    },
+    {
+      "date_utc": "2025-09-20",
+      "pageviews": 2938,
+      "recommended": 30,
+      "not_recommended": 0,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758326400%2C%22date_range_end%22%3A1758412799%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250920/20250920"
+    },
+    {
+      "date_utc": "2025-09-21",
+      "pageviews": 3504,
+      "recommended": 37,
+      "not_recommended": 0,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758412800%2C%22date_range_end%22%3A1758499199%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250921/20250921"
+    },
+    {
+      "date_utc": "2025-09-22",
+      "pageviews": 4125,
+      "recommended": 37,
+      "not_recommended": 0,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758499200%2C%22date_range_end%22%3A1758585599%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250922/20250922"
+    },
+    {
+      "date_utc": "2025-09-23",
+      "pageviews": 3917,
+      "recommended": 34,
+      "not_recommended": 0,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758585600%2C%22date_range_end%22%3A1758671999%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250923/20250923"
+    },
+    {
+      "date_utc": "2025-09-24",
+      "pageviews": 15964,
+      "recommended": 72,
+      "not_recommended": 2,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758672000%2C%22date_range_end%22%3A1758758399%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250924/20250924"
+    },
+    {
+      "date_utc": "2025-09-25",
+      "pageviews": 24215,
+      "recommended": 742,
+      "not_recommended": 15,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758758400%2C%22date_range_end%22%3A1758844799%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250925/20250925"
+    },
+    {
+      "date_utc": "2025-09-26",
+      "pageviews": 21953,
+      "recommended": 951,
+      "not_recommended": 38,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758844800%2C%22date_range_end%22%3A1758931199%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250926/20250926"
+    },
+    {
+      "date_utc": "2025-09-27",
+      "pageviews": 16156,
+      "recommended": 771,
+      "not_recommended": 35,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1758931200%2C%22date_range_end%22%3A1759017599%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250927/20250927"
+    },
+    {
+      "date_utc": "2025-09-28",
+      "pageviews": 14573,
+      "recommended": 745,
+      "not_recommended": 36,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1759017600%2C%22date_range_end%22%3A1759103999%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250928/20250928"
+    },
+    {
+      "date_utc": "2025-09-29",
+      "pageviews": 12818,
+      "recommended": 619,
+      "not_recommended": 31,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1759104000%2C%22date_range_end%22%3A1759190399%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250929/20250929"
+    },
+    {
+      "date_utc": "2025-09-30",
+      "pageviews": 10084,
+      "recommended": 512,
+      "not_recommended": 31,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1759190400%2C%22date_range_end%22%3A1759276799%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250930/20250930"
+    },
+    {
+      "date_utc": "2025-10-01",
+      "pageviews": 8058,
+      "recommended": 415,
+      "not_recommended": 21,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1759276800%2C%22date_range_end%22%3A1759363199%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20251001/20251001"
+    },
+    {
+      "date_utc": "2025-10-02",
+      "pageviews": 7023,
+      "recommended": 334,
+      "not_recommended": 24,
+      "review_source": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A1145350%2C%22languages%22%3A%5B%22english%22%5D%2C%22filter%22%3A1%2C%22review_type%22%3A0%2C%22purchase_type%22%3A0%2C%22date_range_start%22%3A1759363200%2C%22date_range_end%22%3A1759449599%2C%22num_per_page%22%3A1%7D",
+      "views_source": "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20251002/20251002"
+    }
+  ]
+}

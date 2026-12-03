@@ -250,9 +250,21 @@ def credential(variable: str, filename: str) -> str:
     if value:
         return value
     try:
-        return (CONFIG / filename).read_text().strip()
+        value = (CONFIG / filename).read_text().strip()
+        if value:
+            return value
     except FileNotFoundError:
         pass
+    if variable == "ANTHROPIC_API_KEY" and sys.platform == "darwin":
+        # A desktop-launched server does not inherit credentials from an interactive shell.
+        helper = shutil.which("apikey") or str(Path.home() / ".local" / "bin" / "apikey")
+        try:
+            result = subprocess.run([helper, "get", "ANTHROPIC_API_KEY"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=4)
+            if result.returncode == 0:
+                return result.stdout.decode("utf-8").strip()
+        except (OSError, UnicodeError, subprocess.TimeoutExpired):
+            pass
     if variable == "KEENABLE_API_KEY":
         cli_config = Path.home() / ".keenable" / "config.json"
         try:
@@ -2065,7 +2077,8 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             raise BuildError("Choose a supported Claude model so the API budget can be estimated.")
         key = credential("ANTHROPIC_API_KEY", "anthropic-key")
         if not key:
-            raise BuildError("Set ANTHROPIC_API_KEY on the server to enable generation.")
+            raise BuildError("The server could not read ANTHROPIC_API_KEY. Set it in the server environment "
+                             "or save it with the macOS apikey helper.")
     supplied_pages = provided_pages(brief, source_urls)
     if (
         use_orchestrator

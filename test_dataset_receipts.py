@@ -209,6 +209,20 @@ class DatasetChatTests(unittest.TestCase):
                                           [], 1, lambda *a, **k: None, seen=set(), offset=0)
         self.assertEqual((rows, rejected), ([], 1))
 
+    def test_anthropic_falls_back_to_keychain_when_server_has_no_key(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(builder, "CONFIG", Path(tmp)), \
+                patch.dict(builder.os.environ, {"ANTHROPIC_API_KEY": ""}), patch.object(builder.sys, "platform", "darwin"), \
+                patch.object(builder.shutil, "which", return_value="/usr/local/bin/apikey"), \
+                patch.object(builder.subprocess, "run") as command:
+            (Path(tmp) / "anthropic-key").write_text("\n")
+            command.return_value = builder.subprocess.CompletedProcess([], 0, stdout=b"fixture\n")
+            self.assertEqual(builder.credential("ANTHROPIC_API_KEY", "anthropic-key"), "fixture")
+            self.assertEqual(command.call_args.args[0], ["/usr/local/bin/apikey", "get", "ANTHROPIC_API_KEY"])
+            command.reset_mock()
+            with patch.dict(builder.os.environ, {"ANTHROPIC_API_KEY": "server-fixture"}):
+                self.assertEqual(builder.credential("ANTHROPIC_API_KEY", "anthropic-key"), "server-fixture")
+                command.assert_not_called()
+
     def test_snapshot_exports_and_followup_without_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(builder, "OUTPUTS", Path(tmp)), patch.object(
             builder, "credential", side_effect=AssertionError("Local recipe requested a credential")
@@ -216,7 +230,7 @@ class DatasetChatTests(unittest.TestCase):
             def run(brief, count, previous=None):
                 return builder.build(brief, count, previous_build_id=previous, claude_budget=0, keenable_budget=0)
 
-            for key, expected in (("rail", 31), ("county", 15), ("fmri", 121)):
+            for key, expected in (("launch", 15), ("rail", 31), ("county", 15), ("fmri", 121)):
                 manifest = run(atlas_recipes.RECIPES[key][0], 150)
                 self.assertEqual(manifest["rows"], expected)
                 self.assertEqual(manifest["claude_calls"], 0)
@@ -235,6 +249,7 @@ class DatasetChatTests(unittest.TestCase):
         for brief, expected in (
             ("Can you combine Haxby fMRI volumes and stimulus events?", "fmri"),
             ("Please match station codes to Rovaniemi train arrivals", "rail"),
+            ("Join Hades II Steam reviews with Wikipedia pageviews around launch for France", None),
             ("Merge Alabama AQI and adult asthma prevalence for 2022", "county"),
             ("Join Haxby fMRI volumes with stimulus events acquired in June 2022", None),
             ("Join Haxby fMRI volumes with stimulus events and diabetic retinopathy", None),

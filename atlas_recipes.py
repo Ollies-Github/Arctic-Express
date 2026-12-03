@@ -4,8 +4,11 @@ import json
 import re
 from pathlib import Path
 
+import launch_study
+
 CATALOG = Path(__file__).parent / "explorer" / "public" / "catalog.json"
 RECIPES = {
+    "launch": (launch_study.BRIEF, launch_study.JOIN),
     "fmri": ("Join Haxby fMRI volumes with stimulus events",
              "Participant 1, run 01. Match each event to the acquisition windows it overlaps."),
     "county": ("Join Alabama air quality with asthma prevalence in 2022",
@@ -27,6 +30,8 @@ SOURCE_PAIRS = {
 def recipe_for(brief):
     text = " ".join(brief.casefold().split()).strip(" .?!")
     text = re.sub(r"^(?:(?:can|could|would) you |please )", "", text)
+    if text == launch_study.BRIEF.casefold():
+        return "launch"
     text = re.sub(r"^(?:please )?(?:join|combine|merge|match|link) ", "", text)
     for recipe, (left, right) in SOURCE_PAIRS.items():
         year = r"(?: (?:in|for) 2022)?" if recipe == "county" else ""
@@ -37,6 +42,8 @@ def recipe_for(brief):
 
 
 def materialize(key, stimulus=None):
+    if key == "launch":
+        return launch_study.materialize()
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     title, join = RECIPES[key]
     sources = [{"url": url} for url in catalog["sources"][key]]

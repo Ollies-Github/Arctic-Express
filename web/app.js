@@ -685,6 +685,21 @@ form.addEventListener('submit', async event => {
 });
 
 byId('new-build').addEventListener('click', newBuild);
+const mcpDialog = byId('mcp-dialog');
+function openMcp() {
+  byId('mcp-copy-status').textContent = '';
+  mcpDialog.showModal();
+}
+byId('open-mcp').addEventListener('click', openMcp);
+byId('copy-mcp-skill').addEventListener('click', async () => {
+  const notice = byId('mcp-copy-status');
+  try {
+    await navigator.clipboard.writeText(byId('mcp-skill-content').value);
+    notice.textContent = 'Copied. Paste the skill into your Codex chat.';
+  } catch {
+    notice.textContent = 'Copy was unavailable. Use Download SKILL.md to save the same file.';
+  }
+});
 byId('trace-example').addEventListener('click', () => {
   if (running) return;
   const starter = document.querySelector('.starter[data-brief*="Haxby"]');
@@ -700,6 +715,7 @@ byId('refine').addEventListener('click', () => {
 
 async function init() {
   const query = new URLSearchParams(location.search);
+  if (query.get('connect') === 'mcp') openMcp();
   const shopReturn = query.has('shop_item');
   const destination = shopReturn ? 'shop' : location.hash.slice(1);
   showView(destination, {changeAddress: shopReturn});

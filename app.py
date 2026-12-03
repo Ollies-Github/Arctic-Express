@@ -7,13 +7,16 @@ import re
 import uuid
 import zipfile
 from datetime import datetime, timezone
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from shutil import copyfileobj
+from string import Template
 from threading import Lock
 from urllib.parse import urlsplit
 
 import creem_billing
 import dataset_shop
+import launch_study
 from build_workflow import saved_workflow, save_workflow, step, workflow_steps
 from dataset_builder import BuildError, MAX_ROWS, OUTPUTS, ROOT, build
 
@@ -22,9 +25,6 @@ creem_billing.load_dotenv()
 ACTIVE_BUILD = Lock()
 SESSIONS_LOCK = Lock()
 ASSETS = {
-    "/": ("home.html", "text/html; charset=utf-8"),
-    "/console": ("index.html", "text/html; charset=utf-8"),
-    "/console/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/front-page.css": ("front-page.css", "text/css; charset=utf-8"),
@@ -42,6 +42,11 @@ ASSETS = {
 
 def _sessions_file():
     return OUTPUTS / ".sessions.json"
+
+
+def mcp_skill_text():
+    skill_file = ROOT / "dataset-lab" / "lib" / "arctic-agent-skill.json"
+    return "\n".join(json.loads(skill_file.read_text(encoding="utf-8")))
 
 
 def _load_sessions_unlocked() -> dict:
@@ -239,6 +244,32 @@ class Workspace(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/integrations/SKILL.md":
+            body = mcp_skill_text().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/markdown; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path in {"/", "/console", "/console/"}:
+            web = ROOT / "web"
+            template = Template((web / "launch-plate.html").read_text(encoding="utf-8"))
+            plate = template.substitute(launch_study.cover_fields())
+            page = (web / ("home.html" if path == "/" else "index.html")).read_text(encoding="utf-8")
+            if path != "/":
+                page = page.replace("<!-- mcp-skill -->", escape(mcp_skill_text(), quote=False))
+            body = page.replace("<!-- launch-plate -->", plate).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path in ASSETS:
             filename, media_type = ASSETS[path]
             self.send_file(ROOT / "web" / filename, media_type)

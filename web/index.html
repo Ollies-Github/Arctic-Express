@@ -24,10 +24,32 @@
       <div class="top-tools">
         <button id="new-build" class="button secondary" type="button" hidden>New build</button>
         <button id="sessions-toggle" type="button" aria-haspopup="dialog">Library</button>
-        <a class="mcp-link" href="https://arctic-dataset-lab.arnz.chatgpt.site/integrations" target="_blank" rel="noopener noreferrer">Connect MCP <span aria-hidden="true">↗</span></a>
+        <button id="open-mcp" type="button" class="mcp-link" aria-haspopup="dialog" aria-controls="mcp-dialog">Connect MCP</button>
       </div>
     </div>
   </header>
+
+  <dialog id="mcp-dialog" aria-labelledby="mcp-title">
+    <header>
+      <h2 id="mcp-title">Connect MCP</h2>
+      <form method="dialog"><button class="button secondary" type="submit" autofocus>Close</button></form>
+    </header>
+    <p>Use Derive’s dataset tools in Codex through the <strong>Arctic Dataset Lab</strong> plugin.</p>
+    <ol class="connect-steps">
+      <li><strong>Enable the plugin in Codex</strong><p>Open Plugins and select Arctic Dataset Lab. Teammates need access to the private lab.</p></li>
+      <li><strong>Give your agent the dataset skill</strong><p>Paste the skill into a chat, or save the file in your skills folder.</p>
+        <div class="skill-actions"><button class="button primary" id="copy-mcp-skill" type="button">Copy SKILL.md</button>
+        <a class="button secondary" href="/integrations/SKILL.md" download="SKILL.md">Download SKILL.md</a></div>
+      </li>
+      <li><strong>Try a first request</strong><p class="mcp-example">“List the retinal datasets and show two grade 4 examples from the test split with their sources.”</p></li>
+    </ol>
+    <details class="mcp-endpoint"><summary>Hosted MCP endpoint</summary>
+      <p>The plugin authenticates to this private service.</p>
+      <code>https://arctic-dataset-lab.arnz.chatgpt.site/mcp</code>
+    </details>
+    <p id="mcp-copy-status" role="status"></p>
+    <textarea id="mcp-skill-content" hidden readonly><!-- mcp-skill --></textarea>
+  </dialog>
 
   <dialog id="sessions-dialog" aria-labelledby="sessions-heading">
     <header>
@@ -72,7 +94,15 @@
             <p class="notice" role="status" id="session-notice" hidden></p>
           </div>
 
-          <figure class="tide-card" aria-labelledby="tide-title">
+          <div id="launch-preview" hidden>
+            <!-- launch-plate -->
+            <p class="study-sources">Sources
+              <a href="https://www.supergiantgames.com/blog/hades2-faq/" target="_blank" rel="noopener noreferrer">Supergiant</a>
+              <a href="https://partner.steamgames.com/doc/webapi/IUserReviewsService" target="_blank" rel="noopener noreferrer">Valve</a>
+              <a href="https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia.org/all-access/user/Hades_II/daily/20250918/20251002" target="_blank" rel="noopener noreferrer">Wikimedia</a>
+            </p>
+          </div>
+          <figure class="tide-card" id="tide-preview" aria-labelledby="tide-title">
             <div class="tide-head">
               <span class="plate-label"><i aria-hidden="true"></i> Dataset preview</span>
               <div class="plate-switch" role="group" aria-label="Preview format">
@@ -109,6 +139,10 @@
         <section class="starter-section" aria-labelledby="starter-title">
           <div class="starter-header"><h2 id="starter-title">Try a dataset brief</h2><a href="#shop">Browse the shop <span aria-hidden="true">↗</span></a></div>
           <div class="starter-list">
+            <button type="button" class="starter" data-example="launch" data-brief="Join Hades II Steam reviews with Wikipedia pageviews around launch" data-rows="15">
+              <span class="sample-stamp stamp-launch" aria-hidden="true"></span>
+              <span class="starter-copy"><strong>Hades II launch</strong><small>15 days of reviews × pageviews</small></span><span class="starter-arrow" aria-hidden="true">↗</span>
+            </button>
             <button type="button" class="starter" data-brief="Join Rovaniemi train arrivals with station metadata">
               <span class="sample-stamp stamp-rail" aria-hidden="true"></span>
               <span class="starter-copy"><strong>Lapland rail arrivals</strong><small>Timetables × stations</small></span><span class="starter-arrow" aria-hidden="true">↗</span>

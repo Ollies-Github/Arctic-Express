@@ -10,7 +10,9 @@ to fill gaps. After an export, send a follow-up such as “Make it 20 rows” or
 Use Python 3.11 or later. Set `ANTHROPIC_API_KEY` and optionally
 `KEENABLE_API_KEY` in the server environment. On this Mac the app also accepts
 the owner-only files `~/.config/arctic-express/anthropic-key` and
-`~/.config/arctic-express/keenable-key`. Keenable uses its public endpoints
+`~/.config/arctic-express/keenable-key`. If the Anthropic environment value
+and file are empty, the server reads `ANTHROPIC_API_KEY` from the local macOS
+`apikey` helper when a build needs Claude. Keenable uses its public endpoints
 if a key is absent.
 
 ```sh
@@ -18,6 +20,9 @@ python3 app.py
 ```
 
 Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row limit.
+**Connect MCP** opens setup inside the console. The Arctic Dataset Lab plugin
+provides access to the private hosted MCP. The console serves the same
+downloadable skill as the plugin’s setup page.
 The workspace progresses through separate Plan, Build, and Dataset views. The
 build map adds stages as they run. Each node shows a short summary. Select a
 node to open its details and sources inside the tree. Dataset shows the preview, export controls, distinct
