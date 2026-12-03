@@ -1,0 +1,368 @@
+main.lab.retinaPage {
+  max-width: 1440px;
+}
+.retinaIntro,
+.retinaGrid {
+  max-width: 1270px;
+  margin-inline: auto;
+}
+.retinaIntro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 30px;
+  padding: clamp(24px, 4vw, 48px) 0 24px;
+}
+.retinaIntro h1 {
+  margin: 6px 0 10px;
+}
+.retinaIntro p:last-child {
+  max-width: 60ch;
+  font-size: clamp(0.94rem, 1.4vw, 1.07rem);
+}
+.retinaStats {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  border-block: 1px solid #c1ccbe;
+  margin-bottom: 4px;
+}
+.retinaStats div {
+  padding: 10px clamp(9px, 1.4vw, 20px);
+}
+.retinaStats div + div {
+  border-left: 1px solid #cbd4c8;
+}
+.retinaStats dt {
+  color: #53675b;
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+.retinaStats dd {
+  margin: 1px 0 0;
+  font: 560 clamp(0.88rem, 1.6vw, 1.3rem)/1.4 var(--mono);
+  white-space: nowrap;
+}
+.retinaGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(270px, 1fr);
+  align-items: start;
+  gap: clamp(15px, 2.1vw, 30px);
+}
+.retinaGallery,
+.retinaCard {
+  border: 1px solid #c2cec1;
+  border-radius: 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+.retinaToolbar {
+  display: flex;
+  padding: 13px 15px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.retinaToolbar h2,
+.retinaCard h2 {
+  font-size: clamp(1.17rem, 2vw, 1.48rem);
+}
+.retinaFilters {
+  display: flex;
+  gap: 7px;
+}
+.retinaFilters label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: #485e50;
+}
+.retinaFilters select {
+  min-width: 0;
+  height: 38px;
+  padding-left: 8px;
+  padding-right: 29px;
+  font-size: 0.83rem;
+}
+.retinaFilters label:last-child select {
+  max-width: 185px;
+}
+.retinaFigure {
+  background: #10251f;
+  color: #e7f2e7;
+}
+.retinaStage {
+  display: grid;
+  place-items: center;
+  min-height: clamp(280px, 36vw, 490px);
+  padding: 17px;
+  background: radial-gradient(ellipse at center, #203b30, #10251f 76%);
+  border-bottom: 1px solid #385347;
+}
+.retinaFrame {
+  width: min(100%, 410px, 32vw + 50px);
+  height: auto;
+  max-height: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border: 1px solid #45594b;
+}
+.retinaCaption {
+  min-height: 50px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  font: 0.76rem/1.35 var(--mono);
+  color: #c1d9cb;
+}
+.retinaCaption div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ecf1e7;
+}
+.retinaGrade {
+  color: #1d3127;
+  background: #ffc09a;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.retinaBrowse {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 13px 3px;
+}
+.retinaBrowse > button {
+  padding: 0;
+  width: 40px;
+  height: 44px;
+}
+.retinaStrip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+.retinaStrip button {
+  display: block;
+  min-width: 0;
+  padding: 3px;
+  border-color: transparent;
+  background: #f0f3eb;
+}
+.retinaStrip button img {
+  display: block;
+  border-radius: 4px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.retinaStrip button[aria-pressed="true"] {
+  border-color: #315d4a;
+  box-shadow: inset 0 0 0 1px #315d4a;
+  background: #dce8da;
+}
+.retinaViewerFooter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 15px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 15px 11px;
+  font-size: 0.82rem;
+}
+.retinaViewerFooter span {
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.retinaViewerFooter a {
+  padding-block: 4px;
+  font-weight: 610;
+}
+.retinaSide {
+  display: grid;
+  gap: 16px;
+}
+.retinaCard {
+  padding: clamp(14px, 1.8vw, 23px);
+}
+.retinaCard h2 {
+  margin: 0 0 6px;
+}
+.retinaCard p {
+  font-size: 0.86rem;
+}
+.retinaDistribution {
+  list-style: none;
+  padding: 0;
+  margin: 11px 0 9px;
+  display: grid;
+  gap: 4px;
+}
+.retinaDistribution button {
+  width: 100%;
+  min-height: 43px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  text-align: left;
+  border-color: transparent;
+  padding: 5px 7px;
+  font-size: 0.8rem;
+}
+.retinaDistribution button[aria-pressed="true"] {
+  border-color: #6d8b77;
+  background: #e5eee2;
+}
+.retinaGradeNumber,
+.retinaDistribution strong {
+  font-family: var(--mono);
+}
+.retinaGradeNumber {
+  display: inline-block;
+  font-size: 0.76rem;
+  background: #e7ece3;
+  color: #284335;
+  padding: 3px 6px;
+  border-radius: 3px;
+  margin-right: 4px;
+}
+.retinaBar {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: #e4e9e1;
+  display: block;
+}
+.retinaBar i {
+  display: block;
+  height: 4px;
+  background: #4a795f;
+}
+.retinaFinePrint {
+  color: #4e6756;
+}
+.retinaDownloadAction {
+  display: block;
+  margin: 13px 0 14px;
+  padding: 11px;
+  border-radius: 7px;
+  text-decoration: none;
+  text-align: center;
+  background: var(--forest);
+  color: #fffef5;
+  font-weight: 640;
+}
+.retinaDownloadAction:hover {
+  background: #285643;
+}
+.retinaSplits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.retinaSplits div {
+  border-bottom: 1px solid #d5ded2;
+  padding-bottom: 8px;
+}
+.retinaSplits dt {
+  color: #4a6152;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.retinaSplits dd {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-weight: 550;
+}
+.retinaSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  margin-top: 9px;
+  font-size: 0.82rem;
+}
+.retinaCard details {
+  margin-top: 11px;
+}
+.retinaCard code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 0.73rem;
+  padding: 6px 0;
+}
+.retinaEmpty {
+  min-height: 290px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 16px;
+}
+@media (max-width: 950px) {
+  .retinaToolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 760px) {
+  .retinaIntro {
+    grid-template-columns: 1fr;
+    gap: 13px;
+    padding-bottom: 17px;
+  }
+  .retinaStats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+  }
+  .retinaGrid {
+    grid-template-columns: 1fr;
+  }
+  .retinaToolbar {
+    align-items: center;
+    flex-direction: row;
+  }
+  .retinaStage {
+    min-height: 0;
+  }
+  .retinaFrame {
+    width: min(100%, 355px);
+  }
+}
+@media (max-width: 520px) {
+  .retinaToolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .retinaFilters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .retinaFilters label {
+    display: grid;
+  }
+  .retinaFilters select,
+  .retinaFilters label:last-child select {
+    width: 100%;
+    max-width: none;
+  }
+  .retinaBrowse {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .retinaBrowse > button {
+    width: 34px;
+  }
+  .retinaStrip {
+    gap: 2px;
+  }
+  .retinaStrip button {
+    padding: 2px;
+    min-height: 34px;
+  }
+}

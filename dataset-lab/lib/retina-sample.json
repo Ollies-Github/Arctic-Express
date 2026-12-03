@@ -1,0 +1,564 @@
+{
+  "dataset": "RetinaMNIST",
+  "sources": {
+    "record": "https://zenodo.org/records/10519652",
+    "archive": "https://zenodo.org/records/10519652/files/retinamnist_128.npz?download=1",
+    "labels": "https://github.com/MedMNIST/MedMNIST/blob/main/medmnist/info.py",
+    "paper": "https://doi.org/10.1038/s41597-022-01721-8",
+    "originalPaper": "https://doi.org/10.1016/j.patter.2022.100512",
+    "archiveMd5": "e48e916a24454daf90583d4e6efb1a18",
+    "archiveSha256": "6073fd62ae4fa673dec1249d5435b27c1664430c933de870e4d1ab42fd03240c",
+    "archiveBytes": 46467058
+  },
+  "license": {
+    "name": "CC BY 4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "credit": "RetinaMNIST by Jiancheng Yang et al. (MedMNIST+), derived from DeepDRiD by Ruhan Liu et al. Arctic Dataset Lab selected and losslessly re-encoded the previews."
+  },
+  "imageWidth": 128,
+  "imageHeight": 128,
+  "counts": {
+    "total": 1600,
+    "splits": {
+      "train": 1080,
+      "val": 120,
+      "test": 400
+    },
+    "grades": [
+      714,
+      186,
+      326,
+      282,
+      92
+    ],
+    "bySplit": {
+      "train": [
+        486,
+        128,
+        206,
+        194,
+        66
+      ],
+      "val": [
+        54,
+        12,
+        28,
+        20,
+        6
+      ],
+      "test": [
+        174,
+        46,
+        92,
+        68,
+        20
+      ]
+    }
+  },
+  "grades": [
+    {
+      "value": 0,
+      "label": "No apparent retinopathy"
+    },
+    {
+      "value": 1,
+      "label": "Mild nonproliferative retinopathy"
+    },
+    {
+      "value": 2,
+      "label": "Moderate nonproliferative retinopathy"
+    },
+    {
+      "value": 3,
+      "label": "Severe nonproliferative retinopathy"
+    },
+    {
+      "value": 4,
+      "label": "Proliferative retinopathy"
+    }
+  ],
+  "selection": "Up to four images per grade within each original split, spaced by array index.",
+  "usage": "The release supports research and education. It is not intended for clinical use.",
+  "samples": [
+    {
+      "id": "train-0000",
+      "split": "train",
+      "index": 0,
+      "grade": 0,
+      "src": "/retina/train-0000.webp",
+      "sha256": "8725cc03394eb68e9b6d68cadca905fe02d3149e129591f7e817890bf3082a1b"
+    },
+    {
+      "id": "train-0367",
+      "split": "train",
+      "index": 367,
+      "grade": 0,
+      "src": "/retina/train-0367.webp",
+      "sha256": "b1936753aae7aa4c92043bb2663c600f186572f0350ea7a0e843b0041166ab14"
+    },
+    {
+      "id": "train-0708",
+      "split": "train",
+      "index": 708,
+      "grade": 0,
+      "src": "/retina/train-0708.webp",
+      "sha256": "5f79094a23f5f7ccf45527bc07d516597d41c345f1890e8f5c08916c5507becd"
+    },
+    {
+      "id": "train-1076",
+      "split": "train",
+      "index": 1076,
+      "grade": 0,
+      "src": "/retina/train-1076.webp",
+      "sha256": "6b5370886867574c47f8c6afe48c0f0e595c5ca9ae8d64cbf892379858704726"
+    },
+    {
+      "id": "train-0011",
+      "split": "train",
+      "index": 11,
+      "grade": 1,
+      "src": "/retina/train-0011.webp",
+      "sha256": "60dab1b33284c6880b85d94dc4ee2b22e8d6c63675fdec96ae2c7b577ff6f0a5"
+    },
+    {
+      "id": "train-0409",
+      "split": "train",
+      "index": 409,
+      "grade": 1,
+      "src": "/retina/train-0409.webp",
+      "sha256": "c693735688f3b3c2787b872b4c70558425bb5eb83b2c4886d1dd86668b711037"
+    },
+    {
+      "id": "train-0761",
+      "split": "train",
+      "index": 761,
+      "grade": 1,
+      "src": "/retina/train-0761.webp",
+      "sha256": "fa26030020f7c2c931f0095d3e4a83b76786ada7208c9c642dae6cd471124a6e"
+    },
+    {
+      "id": "train-1073",
+      "split": "train",
+      "index": 1073,
+      "grade": 1,
+      "src": "/retina/train-1073.webp",
+      "sha256": "13368a022679a09ee15158e13e6f7d678db9e2e9aded037115db5c577a4b94d4"
+    },
+    {
+      "id": "train-0009",
+      "split": "train",
+      "index": 9,
+      "grade": 2,
+      "src": "/retina/train-0009.webp",
+      "sha256": "541dca7c3c2e8a4803fafbe01c0413f9623f11933755d66ff0dbf48f24ef4287"
+    },
+    {
+      "id": "train-0312",
+      "split": "train",
+      "index": 312,
+      "grade": 2,
+      "src": "/retina/train-0312.webp",
+      "sha256": "2175843864e1dc5c16a7c329cf90c54520a0dae39fa393fddc01bea0dd38ead6"
+    },
+    {
+      "id": "train-0667",
+      "split": "train",
+      "index": 667,
+      "grade": 2,
+      "src": "/retina/train-0667.webp",
+      "sha256": "0dc0263ced56aca0dc1a533eb9bde861574fcc4b824d8c5cd0328253b49fe31a"
+    },
+    {
+      "id": "train-1078",
+      "split": "train",
+      "index": 1078,
+      "grade": 2,
+      "src": "/retina/train-1078.webp",
+      "sha256": "29bccc4f424c3b68e8744b86ab5eac7199c1b81e267595c4c0161efe226bba46"
+    },
+    {
+      "id": "train-0004",
+      "split": "train",
+      "index": 4,
+      "grade": 3,
+      "src": "/retina/train-0004.webp",
+      "sha256": "5e18d18614cf58f769edadbadf5aaff661bce5e0d7063e9ecd41600af7f5cd56"
+    },
+    {
+      "id": "train-0360",
+      "split": "train",
+      "index": 360,
+      "grade": 3,
+      "src": "/retina/train-0360.webp",
+      "sha256": "58620caa8bc924753b31c118640ffff403a52d361b44493615d822c33bc69e48"
+    },
+    {
+      "id": "train-0749",
+      "split": "train",
+      "index": 749,
+      "grade": 3,
+      "src": "/retina/train-0749.webp",
+      "sha256": "a917b6e8d1ac7f8d723e97b3fc791bc102af646c644daed4118f0c166b75fea1"
+    },
+    {
+      "id": "train-1079",
+      "split": "train",
+      "index": 1079,
+      "grade": 3,
+      "src": "/retina/train-1079.webp",
+      "sha256": "685c8ec6010eeea1c3d3e5488c6a598bb15eaf1c3bd211d2532169144f50998e"
+    },
+    {
+      "id": "train-0003",
+      "split": "train",
+      "index": 3,
+      "grade": 4,
+      "src": "/retina/train-0003.webp",
+      "sha256": "6432db39854ff7c115f72c33ac95d1a08f90a00507b81488b0eaa93444d188d9"
+    },
+    {
+      "id": "train-0288",
+      "split": "train",
+      "index": 288,
+      "grade": 4,
+      "src": "/retina/train-0288.webp",
+      "sha256": "d8296aed1e3a7c84e933117a2b8f03b3976a879ca3457c19de7d324a9a1b022d"
+    },
+    {
+      "id": "train-0703",
+      "split": "train",
+      "index": 703,
+      "grade": 4,
+      "src": "/retina/train-0703.webp",
+      "sha256": "1531271ac9a03da565769528ff4737fe080775e2c87da279f003560350d04e55"
+    },
+    {
+      "id": "train-1036",
+      "split": "train",
+      "index": 1036,
+      "grade": 4,
+      "src": "/retina/train-1036.webp",
+      "sha256": "32d93d2c1d5b0c3f7db49c71ed0e77b643151633658bc24f8202d896cfc563c0"
+    },
+    {
+      "id": "val-0000",
+      "split": "val",
+      "index": 0,
+      "grade": 0,
+      "src": "/retina/val-0000.webp",
+      "sha256": "df97c854f91a5cfb330e1b7ac73b849d4e23e9fa2052260ab44b211f1bb425ae"
+    },
+    {
+      "id": "val-0033",
+      "split": "val",
+      "index": 33,
+      "grade": 0,
+      "src": "/retina/val-0033.webp",
+      "sha256": "daed56a2678432b6873dff8149123ef8936be6586eca4b4841fd16e52ee35eee"
+    },
+    {
+      "id": "val-0068",
+      "split": "val",
+      "index": 68,
+      "grade": 0,
+      "src": "/retina/val-0068.webp",
+      "sha256": "8c9aa7e4c6f35d1e226c42714f089300a9f255d53b45e07d77da2c631a498d47"
+    },
+    {
+      "id": "val-0119",
+      "split": "val",
+      "index": 119,
+      "grade": 0,
+      "src": "/retina/val-0119.webp",
+      "sha256": "588212ecdbb8ac32d6088281218cd433ea84b4d79da1ab76832ea5ad96f95b34"
+    },
+    {
+      "id": "val-0006",
+      "split": "val",
+      "index": 6,
+      "grade": 1,
+      "src": "/retina/val-0006.webp",
+      "sha256": "e0733b7ef7ab9c6794daccc3e0981aff6747bfab46744bd493d99b2773c814ec"
+    },
+    {
+      "id": "val-0026",
+      "split": "val",
+      "index": 26,
+      "grade": 1,
+      "src": "/retina/val-0026.webp",
+      "sha256": "fb3d0c220c60643d6f4b981dec1c140d98d1ddd8f76d325d9fa7dc9e7a97ee61"
+    },
+    {
+      "id": "val-0069",
+      "split": "val",
+      "index": 69,
+      "grade": 1,
+      "src": "/retina/val-0069.webp",
+      "sha256": "a988ec7550901d343c30671f5d05643627abdce4d37adfba4e3657a8ad0d1151"
+    },
+    {
+      "id": "val-0113",
+      "split": "val",
+      "index": 113,
+      "grade": 1,
+      "src": "/retina/val-0113.webp",
+      "sha256": "b7e77ee5d5fcc870c14d6dc48ea7f9acf9ddfae8f9be23678fd640ccfe0ef7e6"
+    },
+    {
+      "id": "val-0001",
+      "split": "val",
+      "index": 1,
+      "grade": 2,
+      "src": "/retina/val-0001.webp",
+      "sha256": "8629365979973c65ca131542c66ce353f0cdc7f2c4f342f572e1a96e0cdabea7"
+    },
+    {
+      "id": "val-0063",
+      "split": "val",
+      "index": 63,
+      "grade": 2,
+      "src": "/retina/val-0063.webp",
+      "sha256": "6a496ff817e8ef170cdcbd3331e80e5de27d6c3175f689579bf5c77e0b3c1ace"
+    },
+    {
+      "id": "val-0086",
+      "split": "val",
+      "index": 86,
+      "grade": 2,
+      "src": "/retina/val-0086.webp",
+      "sha256": "b24c2d5fc405efb930d70fbbb09a0bce0375a62a0acf72e3332fca5f30758799"
+    },
+    {
+      "id": "val-0110",
+      "split": "val",
+      "index": 110,
+      "grade": 2,
+      "src": "/retina/val-0110.webp",
+      "sha256": "65518c593ed9a0cf53fb9368da181c73b35b56ac9d5055e1c18cdeaa661fb502"
+    },
+    {
+      "id": "val-0009",
+      "split": "val",
+      "index": 9,
+      "grade": 3,
+      "src": "/retina/val-0009.webp",
+      "sha256": "a19987deee42d87663b0f360eb7d23105f13838f5e6132eefabba8aeb3fe74a1"
+    },
+    {
+      "id": "val-0035",
+      "split": "val",
+      "index": 35,
+      "grade": 3,
+      "src": "/retina/val-0035.webp",
+      "sha256": "aefa7a77b5fc265423ece97a84b05ced94a92e76b1262b9f6a8ae584d936270a"
+    },
+    {
+      "id": "val-0072",
+      "split": "val",
+      "index": 72,
+      "grade": 3,
+      "src": "/retina/val-0072.webp",
+      "sha256": "cb9c93327cf29991cc356e6970354463c71102dc8da04470f1cdfddb2397ba5b"
+    },
+    {
+      "id": "val-0116",
+      "split": "val",
+      "index": 116,
+      "grade": 3,
+      "src": "/retina/val-0116.webp",
+      "sha256": "f981097c8cffd3ae034398441807e8c786b7b8e4956d3c40dc929cfd2df9b2b7"
+    },
+    {
+      "id": "val-0032",
+      "split": "val",
+      "index": 32,
+      "grade": 4,
+      "src": "/retina/val-0032.webp",
+      "sha256": "4113b43fe7d5bf37f775a5c42651bb3ef13391a7343fae87485e09df4bd065c6"
+    },
+    {
+      "id": "val-0049",
+      "split": "val",
+      "index": 49,
+      "grade": 4,
+      "src": "/retina/val-0049.webp",
+      "sha256": "130848224f0e9209fd8788a3f1b9330a6f6bb514797a68ada457939f415cdb27"
+    },
+    {
+      "id": "val-0090",
+      "split": "val",
+      "index": 90,
+      "grade": 4,
+      "src": "/retina/val-0090.webp",
+      "sha256": "115929bf12905f6c7dcc9cd1d4279aedde7bfddc84ec4f4c798fa15d34b0cbd0"
+    },
+    {
+      "id": "val-0101",
+      "split": "val",
+      "index": 101,
+      "grade": 4,
+      "src": "/retina/val-0101.webp",
+      "sha256": "e626b758df5c76a0080ec9d1ccb2dc3f73a42bd729fd015eb8aef3b093bd5055"
+    },
+    {
+      "id": "test-0002",
+      "split": "test",
+      "index": 2,
+      "grade": 0,
+      "src": "/retina/test-0002.webp",
+      "sha256": "a2bac786f1a66306312118cbf59ff3a8a92c12cba6b47c4473c1e42aa58cf9c4"
+    },
+    {
+      "id": "test-0115",
+      "split": "test",
+      "index": 115,
+      "grade": 0,
+      "src": "/retina/test-0115.webp",
+      "sha256": "91fe674f740e4a08d396d048df6e681166dbf5b9fb854464335d34e747141f61"
+    },
+    {
+      "id": "test-0254",
+      "split": "test",
+      "index": 254,
+      "grade": 0,
+      "src": "/retina/test-0254.webp",
+      "sha256": "f25d3e6359761cccb598614eba3f3c1388c19001d9c1ac6d0257e9b06c8b49e4"
+    },
+    {
+      "id": "test-0398",
+      "split": "test",
+      "index": 398,
+      "grade": 0,
+      "src": "/retina/test-0398.webp",
+      "sha256": "6b1774fc4cb6530a03fe520ebfcf76e6212dc719c60ca70aae8012bc45e40ec6"
+    },
+    {
+      "id": "test-0001",
+      "split": "test",
+      "index": 1,
+      "grade": 1,
+      "src": "/retina/test-0001.webp",
+      "sha256": "b2df2fa8fa4e48b66c76b0a862822b075f1f9fae27b2ab15c2701faa53f258f4"
+    },
+    {
+      "id": "test-0097",
+      "split": "test",
+      "index": 97,
+      "grade": 1,
+      "src": "/retina/test-0097.webp",
+      "sha256": "84f19bcdff7ab88e029d92dcf60654ceb1eb3bba45abfe5eb7b053316324cd32"
+    },
+    {
+      "id": "test-0235",
+      "split": "test",
+      "index": 235,
+      "grade": 1,
+      "src": "/retina/test-0235.webp",
+      "sha256": "35f31fc1c6566e6225e3c35bd9b1bbc71bdb49538a8f13174b8516ad4c27163e"
+    },
+    {
+      "id": "test-0380",
+      "split": "test",
+      "index": 380,
+      "grade": 1,
+      "src": "/retina/test-0380.webp",
+      "sha256": "5f615444e7cc58c5296886181c93f5db939b23164711bd21353e4bef9da7595d"
+    },
+    {
+      "id": "test-0000",
+      "split": "test",
+      "index": 0,
+      "grade": 2,
+      "src": "/retina/test-0000.webp",
+      "sha256": "4c27ed94f3c56b55558745838c3b340cfaf872b7349c9b3f2879e4a971b06c5e"
+    },
+    {
+      "id": "test-0152",
+      "split": "test",
+      "index": 152,
+      "grade": 2,
+      "src": "/retina/test-0152.webp",
+      "sha256": "3386d25369d41e8d8cda4993e75353e5e570599d3b7f536e4d887321c5a84366"
+    },
+    {
+      "id": "test-0281",
+      "split": "test",
+      "index": 281,
+      "grade": 2,
+      "src": "/retina/test-0281.webp",
+      "sha256": "7fd9a319f1cafa4a0eee5a88cb63758145adbd0899839895b87d52cdfa08358f"
+    },
+    {
+      "id": "test-0397",
+      "split": "test",
+      "index": 397,
+      "grade": 2,
+      "src": "/retina/test-0397.webp",
+      "sha256": "490fbf9c8e924fe7c82111af1818b77beea04e2beb60ed0ace5cd637386acc24"
+    },
+    {
+      "id": "test-0009",
+      "split": "test",
+      "index": 9,
+      "grade": 3,
+      "src": "/retina/test-0009.webp",
+      "sha256": "3298dd046d79fd0c955577acf4f6d077ea3d761a753ffce02c4e34fad777d05a"
+    },
+    {
+      "id": "test-0156",
+      "split": "test",
+      "index": 156,
+      "grade": 3,
+      "src": "/retina/test-0156.webp",
+      "sha256": "3af835860816fb7294c6641bcf6d343293f0c3c1388f37c662989dee0aa1c806"
+    },
+    {
+      "id": "test-0289",
+      "split": "test",
+      "index": 289,
+      "grade": 3,
+      "src": "/retina/test-0289.webp",
+      "sha256": "ab353e31ea31b3f0128f919e787ff249b2d3f81eb0e47d8e3b9b4f724bf3c7da"
+    },
+    {
+      "id": "test-0388",
+      "split": "test",
+      "index": 388,
+      "grade": 3,
+      "src": "/retina/test-0388.webp",
+      "sha256": "7b5cc563d5a4034578cd227b9739b80473d66c702838ceea45952f48249f1e3e"
+    },
+    {
+      "id": "test-0018",
+      "split": "test",
+      "index": 18,
+      "grade": 4,
+      "src": "/retina/test-0018.webp",
+      "sha256": "32c741d916dd0531919d4712a4a7551d20d158698855f157edfc89ef50b7d364"
+    },
+    {
+      "id": "test-0165",
+      "split": "test",
+      "index": 165,
+      "grade": 4,
+      "src": "/retina/test-0165.webp",
+      "sha256": "70bb94de975fef721c3eaeca57a45e0ac726d30e20b00f8c3c2c45e6a8358397"
+    },
+    {
+      "id": "test-0262",
+      "split": "test",
+      "index": 262,
+      "grade": 4,
+      "src": "/retina/test-0262.webp",
+      "sha256": "c98eb0dd67cb44f968ff72400d2191c818ade2eb50a6704788d7ee13213636a9"
+    },
+    {
+      "id": "test-0399",
+      "split": "test",
+      "index": 399,
+      "grade": 4,
+      "src": "/retina/test-0399.webp",
+      "sha256": "d916d189a651bfab954adb383313613997c8378a779fac6f3920e9b2ea82b5eb"
+    }
+  ]
+}

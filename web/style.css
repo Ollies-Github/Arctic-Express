@@ -62,7 +62,7 @@ button:disabled { opacity: .58; cursor: default; }
 }
 
 .environment { color: var(--muted); font-size: .8125rem; }
-.step-nav { display: flex; gap: 22px; }
+.step-nav { display: flex; flex-wrap: wrap; column-gap: 22px; }
 
 .step-nav a {
   display: inline-flex;

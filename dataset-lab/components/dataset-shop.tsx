@@ -56,6 +56,7 @@ function ProductDetail({ id }: { id: Dataset }) {
       ? "Vol. 020 · two views of the same measured signal · 47.5–50.0 s"
       : id === "rail" ? "Arrival delay in minutes · December departure dates · bar baseline = on time" : note?.image}</figcaption></figure>
     <div className="productMeta"><strong>{product.file}</strong><span>{product.price}</span></div>
+    {id==="retina" && <a className="buildFromSource" href="/releases/retinal-scans">Explore the retinal scans →</a>}
     {id==="air"&&<a className="buildFromSource" href={"/buy?edition="+exampleSha}>Buy the nine-county Alabama edition ↗</a>}
     {["air","rail","winter","haxby"].includes(id)&&<a className="buildFromSource" href={"/builder?pair="+(id==="air"?"county":id==="haxby"?"mri":"rail")}>Build an edition from these sources →</a>}
     <p className="coverageLine"><b>Coverage</b> {id === "haxby" ? "Participant 1 · run 01 · run-relative seconds" : id === "rail" ? "December 2025 departure dates" : note?.dates}</p>
@@ -68,7 +69,7 @@ function ProductDetail({ id }: { id: Dataset }) {
     : id === "rail" ? <><div className="exampleRecord"><h3>One source row</h3><dl><div><dt>Departure date</dt><dd>{rail.records.at(-1)?.id}</dd></div><div><dt>Actual arrival (UTC)</dt><dd>{rail.records.at(-1)?.actual_utc.replace("T"," ").slice(0,16)}</dd></div></dl></div><div className="evidenceLinks"><a href={rail.publisher.url}>Digitraffic source ↗</a><a href="/monitor">Explore the weather join ↗</a></div></>
     : extra && note && <><div className="exampleRecord"><h3>One source row</h3><dl>{Object.entries(extra.sample).slice(0,5).map(([field, val]) =>
       <div key={field}><dt>{printField(field)}</dt><dd>{String(val)}</dd></div>)}</dl></div>
-      <p className="sourceCredit">{note.attribution}</p><div className="evidenceLinks"><a href={extra.sources[0]}>{note.sourceNames[0]} ↗</a><a href={extra.sources[id === "winter" ? 2 : 1]}>{note.sourceNames[1]} ↗</a>{id === "winter" && <a href="/monitor">Inspect the join ↗</a>}</div>
+      <p className="sourceCredit">{note.attribution}</p><div className="evidenceLinks"><a href={id === "retina" ? extra.sources[2] : extra.sources[0]}>{note.sourceNames[0]} ↗</a><a href={extra.sources[id === "winter" ? 2 : 1]}>{note.sourceNames[1]} ↗</a>{id === "winter" && <a href="/monitor">Inspect the join ↗</a>}</div>
       <details className="fileDigest"><summary>Verify this CSV</summary><p>{extra.bytes.toLocaleString("en-US")} bytes · SHA-256</p><code>{extra.sha256}</code></details></>}
   </article>;
 }

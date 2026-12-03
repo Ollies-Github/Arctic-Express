@@ -21,3 +21,7 @@ Buyers can add up to six conditions across publisher fields. Two thresholds on m
 Use **Sell this dataset edition** to create a shareable buy page. Each buyer starts a new Creem sandbox checkout and downloads the frozen file after verification. The nine-county Alabama edition is available in the shop under County air and health.
 
 Run `node --test tests/dataset-builder.mjs` to verify dates, missing and ambiguous matches, comparison arithmetic, question counts and checkout integrity. The versioned data inputs are included for offline building. `python3 scripts/build-recipe-inputs.py /path/to/cache --download` reconstructs the county and weather tables from public sources for comparison with the frozen snapshot.
+
+## Retinal previews and Codex
+
+The retinal viewer uses lossless 128 × 128 previews from the publisher’s RetinaMNIST archive. The viewer preserves the original split, image index and grade. Open the private Site’s [integration page](https://arctic-dataset-lab.arnz.chatgpt.site/integrations) to copy the skill and connect the installed Site plugin. The MCP can find sources, check time coverage and page through deterministic joins. Derive’s Python workflow runs separately.

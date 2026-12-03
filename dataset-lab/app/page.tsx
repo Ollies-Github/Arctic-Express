@@ -161,6 +161,7 @@ export default function Home(){
             <div className="deskIntro"><p className="eyebrow"><span className="sectionMark" aria-hidden="true"/>Dataset workspace</p>
               <h1>What dataset<br/> do you need?</h1>
               <p>Describe the records and labels. Review the sources, then export the rows you choose. <a className="workspaceShopLink" href="/shop">Browse the dataset shop →</a></p>
+              <a className="workspaceShopLink" href="/releases/retinal-scans">Explore retinal scans →</a>
             </div>
             {chat.length>0&&<div className="log" ref={log} aria-live="polite">{chat.map((m,i)=><div key={i}><strong>{m.role==="You"?"You":"Dataset Lab"}</strong><span>{m.text}</span></div>)}</div>}
             {plan&&<PlanReview plan={plan} onChange={kind=>setPlan({...plan,kind})} approve={approve} reject={reject} revise={revise}/>}

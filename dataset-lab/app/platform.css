@@ -1,0 +1,154 @@
+.platformHeader {
+  border-bottom: 1px solid #bec9bb;
+}
+.platformBar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 76px;
+  column-gap: clamp(18px, 4vw, 58px);
+}
+.labBrand {
+  display: inline-flex;
+  width: max-content;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 1.16rem;
+  font-weight: 520;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+.labBrand strong {
+  font-weight: 720;
+}
+.labBrand img {
+  display: block;
+}
+.platformPrimary {
+  display: flex;
+  justify-content: center;
+  gap: clamp(4px, 1vw, 15px);
+}
+.platformPrimary a,
+.platformConnect {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 550;
+  border-radius: 7px;
+  padding: 5px 13px;
+}
+.platformPrimary a {
+  color: #485e50;
+}
+.platformPrimary a:hover {
+  background: #e8eee4;
+  color: var(--ink);
+}
+.platformPrimary a[data-current="true"] {
+  color: #15362b;
+  background: #dce8da;
+  font-weight: 680;
+}
+.platformConnect {
+  gap: 8px;
+  border: 1px solid #aebfad;
+  background: #f9faf3;
+  color: #173a30;
+}
+.platformConnect:hover,
+.platformConnect[aria-current] {
+  border-color: #315d4a;
+  background: #e3eee1;
+}
+.platformConnectDot {
+  display: inline-block;
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: #507a60;
+}
+.platformDatasets {
+  display: flex;
+  gap: clamp(12px, 3vw, 28px);
+  min-height: 39px;
+  align-items: stretch;
+  flex-wrap: wrap;
+  border-top: 1px solid #dfe5da;
+}
+.platformDatasets a {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  color: #506257;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  font-size: 0.83rem;
+}
+.platformDatasets a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.platformDatasets a[aria-current] {
+  border-bottom-color: #315d4a;
+  color: #15362b;
+  font-weight: 670;
+}
+.platformDatasets .platformReceipt {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .platformBar {
+    min-height: 0;
+    grid-template-columns: 1fr auto;
+    column-gap: 10px;
+    padding-top: 11px;
+  }
+  .platformConnect {
+    grid-row: 1;
+    grid-column: 2;
+    padding-inline: 9px;
+    font-size: 0.81rem;
+  }
+  .platformPrimary {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 8px 0;
+  }
+  .platformPrimary a {
+    min-height: 43px;
+    padding: 5px 2px;
+    font-size: 0.84rem;
+  }
+  .labBrand {
+    font-size: 1.09rem;
+    gap: 7px;
+  }
+  .labBrand img {
+    width: 32px;
+    height: 32px;
+  }
+  .platformDatasets {
+    gap: 14px;
+  }
+  .platformDatasets a {
+    font-size: 0.79rem;
+  }
+}
+@media (max-width: 370px) {
+  .platformDatasets .platformReceipt {
+    margin-left: 0;
+  }
+  .platformConnectDot {
+    display: none;
+  }
+}

@@ -1,0 +1,83 @@
+.integrationIntro {
+  padding: clamp(29px, 5vw, 63px) 0 25px;
+}
+.integrationIntro p {
+  max-width: 68ch;
+  margin-top: 12px;
+}
+.integrationGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.65fr);
+  align-items: start;
+  gap: clamp(15px, 3vw, 34px);
+}
+.integrationTools,
+.integrationSkill {
+  border: 1px solid #c1ccbe;
+  border-radius: 12px;
+  background: var(--surface);
+  padding: clamp(14px, 2vw, 25px);
+  min-width: 0;
+}
+.integrationTools dl > div {
+  padding: 12px 0;
+}
+.integrationTools dl > div + div {
+  border-top: 1px solid #d5ded2;
+}
+.integrationTools dt {
+  font-weight: 650;
+}
+.integrationTools dd {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.integrationSkillHead,
+.integrationSkillHead > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 14px;
+  justify-content: space-between;
+}
+.integrationSkillHead a {
+  padding-block: 8px;
+  font-size: 0.88rem;
+  font-weight: 620;
+}
+.integrationSkill h2 {
+  font-size: clamp(1.3rem, 2vw, 1.7rem);
+}
+.integrationSkill p {
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+.integrationSkill pre {
+  margin: 12px 0 0;
+  padding: 16px;
+  max-height: 390px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  background: #122a22;
+  color: #e6f4ea;
+  font: 0.78rem/1.65 var(--mono);
+}
+@media (max-width: 800px) {
+  .integrationGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.integrationEndpoint {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.integrationEndpoint code {
+  background: #e7eee2;
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: #224737;
+}
