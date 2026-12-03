@@ -1,4 +1,5 @@
 "use client";
+import {exampleSha} from "../lib/build-order";
 import { useEffect, useRef, useState } from "react";
 import release from "../lib/face-release.json";
 import rail from "../public/samples/rail-order-report.json";
@@ -55,6 +56,7 @@ function ProductDetail({ id }: { id: Dataset }) {
       ? "Vol. 020 · two views of the same measured signal · 47.5–50.0 s"
       : id === "rail" ? "Arrival delay in minutes · December departure dates · bar baseline = on time" : note?.image}</figcaption></figure>
     <div className="productMeta"><strong>{product.file}</strong><span>{product.price}</span></div>
+    {id==="air"&&<a className="buildFromSource" href={"/buy?edition="+exampleSha}>Buy the nine-county Alabama edition ↗</a>}
     {["air","rail","winter","haxby"].includes(id)&&<a className="buildFromSource" href={"/builder?pair="+(id==="air"?"county":id==="haxby"?"mri":"rail")}>Build an edition from these sources →</a>}
     <p className="coverageLine"><b>Coverage</b> {id === "haxby" ? "Participant 1 · run 01 · run-relative seconds" : id === "rail" ? "December 2025 departure dates" : note?.dates}</p>
     <section className="knownLimits"><h3>What to know before using it</h3><p>{id === "haxby"

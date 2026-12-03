@@ -18,4 +18,6 @@ The one-time Creem sandbox checkout reserves the exact JSON report before paymen
 
 Buyers can add up to six conditions across publisher fields. Two thresholds on median daily AQI and asthma prevalence alone yield 2,500 distinct, nonempty selections on the pinned county data. The report records the conditions and their effect.
 
+Use **Sell this dataset edition** to create a shareable buy page. Each buyer starts a new Creem sandbox checkout and downloads the frozen file after verification. The nine-county Alabama edition is available in the shop under County air and health.
+
 Run `node --test tests/dataset-builder.mjs` to verify dates, missing and ambiguous matches, comparison arithmetic, question counts and checkout integrity. The versioned data inputs are included for offline building. `python3 scripts/build-recipe-inputs.py /path/to/cache --download` reconstructs the county and weather tables from public sources for comparison with the frozen snapshot.

@@ -193,6 +193,9 @@
   color: #ecf0e2;
   padding: clamp(15px, 2.15vw, 29px);
 }
+.joinPreview p {
+  color: #e0eade;
+}
 .joinPreview .eyebrow,
 .joinPreview > small,
 .joinPreview .smallMethod {
@@ -697,4 +700,40 @@
 }
 .criteriaImpact {
   font-weight: 600;
+}
+.offerShell {
+  max-width: 1090px;
+  margin: 0 auto;
+  padding: clamp(24px, 5vw, 65px) 0;
+}
+.offerShell h1 {
+  margin: 0.55rem 0 1.65rem;
+}
+.offerColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 34px);
+  align-items: start;
+  margin: 1.5rem 0;
+}
+.offerColumns .orderDesk {
+  margin: 0;
+}
+.offerColumns .workSection h3 {
+  margin: 1.1rem 0 0.4rem;
+}
+.offerColumns .workSection ul {
+  padding-left: 1.2rem;
+}
+.offerColumns .workSection p + p,
+.shareEdition p {
+  margin-top: 0.55rem;
+}
+.shareEdition button {
+  margin-top: 0.6rem;
+}
+@media (max-width: 720px) {
+  .offerColumns {
+    grid-template-columns: 1fr;
+  }
 }

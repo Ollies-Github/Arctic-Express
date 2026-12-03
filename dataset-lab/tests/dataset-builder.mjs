@@ -37,6 +37,13 @@ test("cross-source editions and their checkout receipts", async () => {
       { buildEdition, serialize } = require("./dataset-builder"),
       { referencesFor } = require("./builder-comparisons");
     const { productId, verifyPaid, testLink } = require("./build-order");
+    const { exampleSha } = require("./build-order");
+    const { digest } = require("./dataset-builder");
+    const sold = await readFile(join(root, "example-county-edition.json"), "utf8");
+    const example = JSON.parse(sold);
+    assert.equal(await digest(JSON.stringify(example) + "\n"), exampleSha);
+    assert.equal(example.records.length, 9);
+    assert.equal(example.sources.length, 3);
     const questions = new Set();
     for (const measure of ["CASTHMA", "DIABETES", "COPD"]) {
       const recipe = defaults("county");

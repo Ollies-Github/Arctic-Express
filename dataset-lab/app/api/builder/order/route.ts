@@ -1,3 +1,4 @@
+import { offerFile, summary } from "../../../../lib/edition-offer";
 import { buildEdition, digest, serialize } from "../../../../lib/dataset-builder";
 import {
   productId,
@@ -55,16 +56,25 @@ export async function POST(request: Request) {
   } catch {
     return reply({ error: "Invalid edition request." }, 400);
   }
-  if (
-    !args ||
-    !["create", "download"].includes(args.action) ||
-    typeof args.claim !== "string" ||
-    !/^[0-9a-f]{64}$/.test(args.claim)
-  )
+  if (!args || typeof args !== "object") return reply({ error: "Enter an edition request." }, 400);
+  if (args.action === "preview") {
+    try {
+      const release = await offerFile(args.sha);
+      return release
+        ? reply(summary(release))
+        : reply({ error: "This edition link could not be found." }, 404);
+    } catch {
+      return reply({ error: "The edition store is unavailable. Try again." }, 503);
+    }
+  }
+  if (!["create", "download", "share"].includes(args.action))
+    return reply({ error: "Unknown edition operation." }, 400);
+  const isShare = args.action === "share";
+  if (!isShare && (typeof args.claim !== "string" || !/^[0-9a-f]{64}$/.test(args.claim)))
     return reply({ error: "Missing order receipt. Start checkout in this browser." }, 400);
-  const id = (await digest("arctic-order:" + args.claim)).slice(0, 40);
-  if (args.action === "create") {
-    if (/^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::|$)/.test(originFor(request)))
+  const id = isShare ? "" : (await digest("arctic-order:" + args.claim)).slice(0, 40);
+  if (args.action === "create" || isShare) {
+    if (!isShare && /^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::|$)/.test(originFor(request)))
       return reply(
         {
           error:
@@ -73,7 +83,7 @@ export async function POST(request: Request) {
         422,
       );
     const key = creemKey();
-    if (!key)
+    if (!isShare && !key)
       return reply(
         {
           error:
@@ -83,10 +93,15 @@ export async function POST(request: Request) {
       );
     let release;
     try {
-      const build = buildEdition(args.recipe);
-      if (!build.included.some((row) => row.matched))
-        return reply({ error: "Include at least one matched source row before checkout." }, 422);
-      release = await serialize(build);
+      if (!isShare && args.offer !== undefined) {
+        release = await offerFile(args.offer);
+        if (!release) return reply({ error: "This edition link could not be found." }, 404);
+      } else {
+        const build = buildEdition(args.recipe);
+        if (!build.included.some((row) => row.matched))
+          return reply({ error: "Include at least one matched source row before checkout." }, 422);
+        release = await serialize(build);
+      }
       if (release.bytes > 1600000)
         return reply({ error: "Narrow the edition to 1.6 MB before checkout." }, 413);
       if (args.sha !== release.sha)
@@ -95,16 +110,23 @@ export async function POST(request: Request) {
       return reply({ error: e instanceof Error ? e.message : "Invalid dataset rules." }, 422);
     }
     try {
+      if (isShare) {
+        await saveOrder("offer:" + release.sha, release.sha, release.body);
+        return reply({ sha: release.sha, path: "/buy?edition=" + release.sha });
+      }
       await saveOrder(id, release.sha, release.body);
       const frozen = await loadOrder(id);
       if (!frozen || frozen.digest !== release.sha)
         return reply({ error: "This order belongs to a different edition." }, 409);
       if (frozen.checkout_url)
         return reply({ url: frozen.checkout_url, order: id, sha: frozen.digest });
-      const c = await provider(key, undefined, {
+      const c = await provider(key!, undefined, {
         product_id: productId,
         request_id: id,
-        success_url: originFor(request) + "/builder?order=" + id,
+        success_url:
+          originFor(request) +
+          (args.offer ? "/buy?edition=" + release.sha + "&order=" : "/builder?order=") +
+          id,
         metadata: { edition_sha256: release.sha, application: "arctic-custom-v1" },
       });
       const url = testLink(c.checkout_url);

@@ -1,3 +1,4 @@
+export const exampleSha = "32371cf8dbcf82ea5b5e820a9b9aa2220ffd8417b2b0e0d6233444e7ed4bb498";
 export const productId = "prod_6mkFQPLe4ohx5doPsBJDOP";
 export const orderDDL =
   "CREATE TABLE IF NOT EXISTS dataset_build_orders (id TEXT PRIMARY KEY, digest TEXT NOT NULL, payload TEXT NOT NULL, checkout_id TEXT, checkout_url TEXT, paid_order TEXT)";

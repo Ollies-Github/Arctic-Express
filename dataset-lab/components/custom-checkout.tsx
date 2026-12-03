@@ -16,12 +16,22 @@ function readReceipt(key: string): Receipt | null {
     return null;
   }
 }
-export function CustomCheckout({ build }: { build: Build | null }) {
-  const [release, setRelease] = useState<{ sha: string; bytes: number; build: Build } | null>(null),
+export function CustomCheckout({
+  build,
+  offered,
+}: {
+  build: Build | null;
+  offered?: { sha: string; bytes: number };
+}) {
+  const [builtFile, setRelease] = useState<{ sha: string; bytes: number; build: Build } | null>(
+      null,
+    ),
     [busy, setBusy] = useState(false),
     [msg, setMsg] = useState(""),
     [recovery, setRecovery] = useState<Receipt | null>(null);
   const sending = useRef(false);
+  const [shared, setShared] = useState<{ sha: string; path: string } | null>(null);
+  const release = offered ? { ...offered, build: null } : builtFile;
   useEffect(() => {
     let active = true;
     setRelease(null);
@@ -42,12 +52,15 @@ export function CustomCheckout({ build }: { build: Build | null }) {
     const id = new URLSearchParams(location.search).get("order");
     if (!id) return;
     const r = readReceipt(id);
-    if (r) setRecovery(r);
+    if (r && (!offered || r.sha === offered.sha)) setRecovery(r);
     else setMsg("Open the original browser to retrieve this test order.");
   }, []);
-  const ready = !!release && release.build === build && build.included.some((row) => row.matched);
+  const ready =
+    !!release &&
+    release.build === build &&
+    (!!offered || !!build?.included.some((row) => row.matched));
   async function order() {
-    if (!ready || !release || !build || sending.current) return;
+    if (!ready || !release || (!build && !offered) || sending.current) return;
     sending.current = true;
     setBusy(true);
     setMsg("Reserving the exact reviewed edition…");
@@ -71,7 +84,7 @@ export function CustomCheckout({ build }: { build: Build | null }) {
         body: JSON.stringify({
           action: "create",
           claim: receipt.claim,
-          recipe: build.recipe,
+          ...(offered ? { offer: offered.sha } : { recipe: build!.recipe }),
           sha: release.sha,
         }),
       });
@@ -91,6 +104,33 @@ export function CustomCheckout({ build }: { build: Build | null }) {
       window.location.assign(result.url);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Creem checkout failed. Retry this same order.");
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+  async function share() {
+    if (!build || !ready || !release || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setMsg("Saving a buy page for this edition…");
+    try {
+      const response = await fetch("/api/builder/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "share", recipe: build.recipe, sha: release.sha }),
+      });
+      const result = (await response.json()) as { sha: string; path: string; error?: string };
+      if (
+        !response.ok ||
+        result.sha !== release.sha ||
+        result.path !== "/buy?edition=" + release.sha
+      )
+        throw Error(result.error || "Could not create this buy page.");
+      setShared({ sha: result.sha, path: result.path });
+      setMsg("The edition is ready for another buyer.");
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Could not create this buy page.");
     } finally {
       sending.current = false;
       setBusy(false);
@@ -151,6 +191,25 @@ export function CustomCheckout({ build }: { build: Build | null }) {
       <button className="creemAction" disabled={!ready || busy} onClick={order}>
         Open US$5 test checkout ↗
       </button>
+      {build && (
+        <details className="shareEdition">
+          <summary>Sell this dataset edition</summary>
+          <p>
+            Buyers receive this exact file, including your review notes. The page shows its row
+            count, fields and source names. Each buyer starts a separate test checkout.
+          </p>
+          <button disabled={!ready || busy} onClick={share}>
+            Create buy page
+          </button>
+          {shared?.sha === release?.sha && shared && (
+            <p>
+              <a href={shared.path} target="_blank" rel="noreferrer">
+                Open this edition’s buy page ↗
+              </a>
+            </p>
+          )}
+        </details>
+      )}
       {recovery && (
         <div className="receiptBox">
           <strong>Reserved edition · {recovery.sha.slice(0, 12)}</strong>
