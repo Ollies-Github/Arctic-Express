@@ -65,9 +65,69 @@ def _enrich_session(session: dict) -> dict:
     return out
 
 
+def _build_summary_from_manifest(manifest: dict) -> dict:
+    build_id = manifest["id"]
+    download_filename = manifest.get("download_filename") or "dataset.jsonl"
+    return {
+        "id": build_id,
+        "brief": manifest.get("brief") or manifest.get("message") or "",
+        "rows": int(manifest.get("rows", 0)),
+        "requested_rows": int(manifest.get("requested_rows", manifest.get("rows", 0))),
+        "created_at": manifest.get("created_at") or "",
+        "row_type": manifest.get("row_type") or "records",
+        "download_filename": download_filename,
+        "has_images": download_filename == "dataset.zip",
+        "sources_count": len(manifest.get("sources") or []),
+        "estimated_api_cost_usd": manifest.get("estimated_api_cost_usd"),
+        "unlocked": creem_billing.is_build_paid(build_id),
+    }
+
+
+def list_builds(limit: int = 80) -> list[dict]:
+    manifests = sorted(OUTPUTS.glob("20*/manifest.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    builds = []
+    for path in manifests[:limit]:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("id") and (path.with_name("dataset.jsonl")).is_file():
+                builds.append(_build_summary_from_manifest(data))
+        except (OSError, ValueError):
+            continue
+    return builds
+
+
+def _seed_sessions_from_builds_unlocked() -> dict:
+    """One-time bootstrap: when .sessions.json does not exist yet, seed recent builds as sessions."""
+    seeded = {}
+    for build in list_builds(limit=15):
+        brief = build["brief"] or build["id"]
+        sid = f"build-{build['id'][-12:]}"
+        rows = build["rows"]
+        status_note = f"Compiled {rows:,} rows."
+        seeded[sid] = {
+            "id": sid,
+            "title": " ".join(brief.split())[:140],
+            "messages": [
+                {"role": "request", "text": brief},
+                {"role": "response", "text": status_note},
+            ],
+            "build_id": build["id"],
+            "activity": status_note,
+            "status": "Complete",
+            "created_at": build["created_at"],
+            "updated_at": build["created_at"],
+        }
+    if seeded:
+        _save_sessions_unlocked(seeded)
+    return seeded
+
+
 def list_sessions() -> list[dict]:
     with SESSIONS_LOCK:
-        sessions = _load_sessions_unlocked()
+        if not _sessions_file().is_file():
+            sessions = _seed_sessions_from_builds_unlocked()
+        else:
+            sessions = _load_sessions_unlocked()
     enriched = [_enrich_session(s) for s in sessions.values() if isinstance(s, dict)]
     enriched.sort(key=lambda s: s.get("updated_at") or s.get("created_at") or "", reverse=True)
     return enriched[:50]
@@ -76,7 +136,7 @@ def list_sessions() -> list[dict]:
 def upsert_session(payload: dict) -> dict:
     raw_id = payload.get("id")
     if raw_id is not None:
-        if not isinstance(raw_id, str) or not re.fullmatch(r"[a-f0-9-]{8,64}", raw_id):
+        if not isinstance(raw_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", raw_id):
             raise ValueError("Invalid session id.")
         session_id = raw_id
     else:
@@ -172,6 +232,9 @@ class Workspace(BaseHTTPRequestHandler):
         if path == "/sessions":
             self.send_json(200, {"sessions": list_sessions()})
             return
+        if path == "/builds":
+            self.send_json(200, {"builds": list_builds()})
+            return
         if path == "/creem/status":
             self.send_json(
                 200,
@@ -214,6 +277,7 @@ class Workspace(BaseHTTPRequestHandler):
                     summary = {
                         **receipt,
                         "id": build_id,
+                        "brief": data.get("brief") or data.get("message") or "",
                         "rows": total_rows,
                         "requested_rows": int(data.get("requested_rows", total_rows)),
                         "download_filename": data.get("download_filename"),
@@ -429,7 +493,7 @@ class Workspace(BaseHTTPRequestHandler):
         if host not in {"127.0.0.1", "localhost"} or self.headers.get("Sec-Fetch-Site") == "cross-site":
             self.send_error(403)
             return
-        match = re.fullmatch(r"/sessions/([a-f0-9-]{8,64})", path)
+        match = re.fullmatch(r"/sessions/([A-Za-z0-9_-]{8,64})", path)
         if not match:
             self.send_error(404)
             return

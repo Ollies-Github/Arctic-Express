@@ -46,14 +46,50 @@ body { margin: 0; }
   border-radius: 17px;
   padding: 18px 22px;
 }
-.sessions-actions { display: flex; gap: 8px; }
+.sessions-panel .panel-top { flex-wrap: wrap; }
+.library-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+}
+.tab-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tab-btn.active {
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(39, 31, 64, 0.08);
+}
+.sessions-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.library-filter {
+  min-height: 37px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 170px;
+}
 .sessions-list {
   list-style: none;
   margin: 14px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 10px;
+  max-height: 360px;
+  overflow: auto;
 }
 .session-card {
   display: flex;
@@ -93,6 +129,32 @@ body { margin: 0; }
   font-size: 11.5px;
   color: var(--muted);
 }
+.dataset-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+.mini-link {
+  font-size: 11.5px;
+  font-weight: 680;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  text-decoration: none;
+}
+.mini-link:hover { background: #dcd0f8; }
+.mini-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--canvas);
+  color: var(--muted);
+}
+.mini-badge.paid { background: var(--complete-soft); color: var(--complete); }
 .session-delete {
   border: 0;
   background: transparent;

@@ -15,7 +15,8 @@
       <span>Dataset Builder</span>
     </div>
     <div class="masthead-actions">
-      <button type="button" id="sessions-toggle" class="secondary">Saved sessions <span id="sessions-count"></span></button>
+      <button type="button" id="sessions-toggle" class="secondary">Sessions <span id="sessions-count"></span></button>
+      <button type="button" id="datasets-toggle" class="secondary">Saved datasets <span id="datasets-count"></span></button>
       <div class="services">Keenable + Claude + Creem</div>
     </div>
   </header>
@@ -23,14 +24,21 @@
     <div id="creem-banner" class="creem-banner" role="status" hidden></div>
     <section id="sessions-panel" class="sessions-panel" aria-labelledby="sessions-heading" hidden>
       <div class="panel-top">
-        <h2 id="sessions-heading">Saved sessions</h2>
+        <div class="library-tabs" role="tablist" aria-label="Workspace library">
+          <button type="button" role="tab" id="tab-sessions" class="tab-btn active" aria-selected="true">Sessions</button>
+          <button type="button" role="tab" id="tab-datasets" class="tab-btn" aria-selected="false">Saved datasets</button>
+        </div>
+        <h2 id="sessions-heading" class="sr-only">Sessions and saved datasets</h2>
         <div class="sessions-actions">
+          <input type="search" id="library-filter" class="library-filter" placeholder="Filter by topic…" aria-label="Filter sessions or datasets">
           <button type="button" class="secondary" id="sessions-new">New session</button>
           <button type="button" class="secondary" id="sessions-close">Hide</button>
         </div>
       </div>
-      <p id="sessions-empty" class="format-note">Sessions save automatically as soon as you start a build.</p>
+      <p id="sessions-empty" class="format-note" hidden>No matching sessions yet. Start a build to save one automatically.</p>
       <ul id="sessions-list" class="sessions-list" aria-label="Saved sessions"></ul>
+      <p id="datasets-empty" class="format-note" hidden>No saved datasets found on disk yet.</p>
+      <ul id="datasets-list" class="sessions-list" aria-label="Saved datasets" hidden></ul>
     </section>
     <section class="intro">
       <h1>What dataset do you need?</h1>

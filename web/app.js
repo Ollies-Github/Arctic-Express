@@ -26,9 +26,16 @@ const conversation = document.querySelector('#conversation');
 const newConversation = document.querySelector('#new-conversation');
 const sessionsToggle = document.querySelector('#sessions-toggle');
 const sessionsCount = document.querySelector('#sessions-count');
+const datasetsToggle = document.querySelector('#datasets-toggle');
+const datasetsCount = document.querySelector('#datasets-count');
 const sessionsPanel = document.querySelector('#sessions-panel');
+const tabSessions = document.querySelector('#tab-sessions');
+const tabDatasets = document.querySelector('#tab-datasets');
+const libraryFilter = document.querySelector('#library-filter');
 const sessionsList = document.querySelector('#sessions-list');
 const sessionsEmpty = document.querySelector('#sessions-empty');
+const datasetsList = document.querySelector('#datasets-list');
+const datasetsEmpty = document.querySelector('#datasets-empty');
 const sessionsNew = document.querySelector('#sessions-new');
 const sessionsClose = document.querySelector('#sessions-close');
 const stageItems = [...document.querySelectorAll('[data-stage]')];
@@ -51,6 +58,8 @@ let lockedCount = 0;
 let rejected = 0;
 let activeSessionId = null;
 let savedSessions = [];
+let savedBuilds = [];
+let activeLibraryTab = 'sessions';
 let previousBuild = null;
 let history = [];
 const previewLimit = 30;
@@ -143,6 +152,7 @@ function resetWorkspace() {
   paywallCard.hidden = true;
   creemBanner.hidden = true;
   renderSessionsList();
+  renderBuildsList();
 }
 
 function formatSessionTime(iso) {
@@ -154,9 +164,13 @@ function formatSessionTime(iso) {
 
 function renderSessionsList() {
   sessionsCount.textContent = savedSessions.length ? `(${savedSessions.length})` : '';
+  const query = (libraryFilter.value || '').trim().toLowerCase();
+  const visible = query
+    ? savedSessions.filter((s) => `${s.title || ''} ${s.build_id || ''}`.toLowerCase().includes(query))
+    : savedSessions;
   sessionsList.replaceChildren();
-  sessionsEmpty.hidden = savedSessions.length > 0;
-  for (const session of savedSessions) {
+  sessionsEmpty.hidden = activeLibraryTab !== 'sessions' || visible.length > 0;
+  for (const session of visible) {
     const item = element('li', null, `session-card${session.id === activeSessionId ? ' active' : ''}`);
     const openBtn = element('button', null, 'session-open');
     openBtn.type = 'button';
@@ -182,6 +196,93 @@ function renderSessionsList() {
     item.append(openBtn, delBtn);
     sessionsList.append(item);
   }
+}
+
+function renderBuildsList() {
+  datasetsCount.textContent = savedBuilds.length ? `(${savedBuilds.length})` : '';
+  const query = (libraryFilter.value || '').trim().toLowerCase();
+  const visible = query
+    ? savedBuilds.filter((b) => `${b.brief || ''} ${b.id || ''} ${b.row_type || ''}`.toLowerCase().includes(query))
+    : savedBuilds;
+  datasetsList.replaceChildren();
+  datasetsEmpty.hidden = activeLibraryTab !== 'datasets' || visible.length > 0;
+  for (const b of visible) {
+    const item = element('li', null, `session-card${b.id === previousBuild ? ' active' : ''}`);
+    const body = element('div', null, 'session-open');
+    const openBtn = element('button', null, 'session-open');
+    openBtn.type = 'button';
+    openBtn.append(element('span', b.brief || b.id, 'session-title'));
+    const metaParts = [`${b.rows.toLocaleString()} rows`, b.has_images ? 'ZIP + photos' : 'JSONL'];
+    if (b.sources_count) metaParts.push(`${b.sources_count} sources`);
+    const when = formatSessionTime(b.created_at);
+    if (when) metaParts.push(when);
+    openBtn.append(element('span', metaParts.join(' · '), 'session-meta'));
+    openBtn.addEventListener('click', () => openSavedDataset(b));
+
+    const actions = element('div', null, 'dataset-card-actions');
+    actions.append(element('span', b.unlocked ? 'Unlocked' : 'Free preview', `mini-badge${b.unlocked ? ' paid' : ''}`));
+    const dlLink = element('a', b.unlocked ? (b.has_images ? 'Download ZIP' : 'Download JSONL') : (b.has_images ? 'Preview ZIP' : 'Preview JSONL'), 'mini-link');
+    dlLink.href = b.unlocked
+      ? `/download/${b.id}/${b.download_filename || 'dataset.jsonl'}`
+      : `/download/${b.id}/${b.has_images ? 'preview.zip' : 'preview.jsonl'}`;
+    dlLink.setAttribute('download', '');
+    actions.append(dlLink);
+
+    const mfLink = element('a', 'Manifest', 'mini-link');
+    mfLink.href = `/download/${b.id}/manifest.json`;
+    mfLink.setAttribute('download', '');
+    actions.append(mfLink);
+
+    body.append(openBtn, actions);
+    item.append(body);
+    datasetsList.append(item);
+  }
+}
+
+function setLibraryTab(tab) {
+  activeLibraryTab = tab;
+  const isSessions = tab === 'sessions';
+  tabSessions.classList.toggle('active', isSessions);
+  tabSessions.setAttribute('aria-selected', String(isSessions));
+  tabDatasets.classList.toggle('active', !isSessions);
+  tabDatasets.setAttribute('aria-selected', String(!isSessions));
+  sessionsList.hidden = !isSessions;
+  datasetsList.hidden = isSessions;
+  renderSessionsList();
+  renderBuildsList();
+}
+
+async function refreshLibrary() {
+  await Promise.all([refreshSessions(), refreshBuilds()]);
+}
+
+async function refreshBuilds() {
+  try {
+    const response = await fetch('/builds');
+    if (!response.ok) return;
+    const data = await response.json();
+    savedBuilds = Array.isArray(data.builds) ? data.builds : [];
+    renderBuildsList();
+  } catch {}
+}
+
+async function openSavedDataset(buildSummary) {
+  resetWorkspace();
+  const matching = savedSessions.find((s) => s.build_id === buildSummary.id);
+  if (matching) {
+    await openSession(matching);
+    return;
+  }
+  const loaded = await loadBuild(buildSummary.id);
+  if (!loaded) return;
+  const promptText = loaded.brief || buildSummary.brief || buildSummary.id;
+  history = [
+    {role: 'request', text: promptText},
+    {role: 'response', text: `Loaded saved dataset (${loaded.rows.toLocaleString()} rows). Ask a follow-up to extend or refine it.`},
+  ];
+  drawConversation();
+  renderBuildsList();
+  sessionsPanel.hidden = true;
 }
 
 async function refreshSessions() {
@@ -254,9 +355,22 @@ async function removeSession(sessionId) {
 }
 
 sessionsToggle.addEventListener('click', async () => {
-  const opening = sessionsPanel.hidden;
+  const opening = sessionsPanel.hidden || activeLibraryTab !== 'sessions';
+  setLibraryTab('sessions');
   sessionsPanel.hidden = !opening;
-  if (opening) await refreshSessions();
+  if (opening) await refreshLibrary();
+});
+datasetsToggle.addEventListener('click', async () => {
+  const opening = sessionsPanel.hidden || activeLibraryTab !== 'datasets';
+  setLibraryTab('datasets');
+  sessionsPanel.hidden = !opening;
+  if (opening) await refreshLibrary();
+});
+tabSessions.addEventListener('click', () => setLibraryTab('sessions'));
+tabDatasets.addEventListener('click', () => setLibraryTab('datasets'));
+libraryFilter.addEventListener('input', () => {
+  renderSessionsList();
+  renderBuildsList();
 });
 sessionsClose.addEventListener('click', () => {
   sessionsPanel.hidden = true;
@@ -563,7 +677,7 @@ async function initWorkspace() {
   sessionStorage.removeItem('dataset-conversation-build');
   sessionStorage.removeItem('dataset-brief');
   resetWorkspace();
-  await refreshSessions();
+  await refreshLibrary();
 
   const params = new URLSearchParams(window.location.search);
   const orderToken = params.get('creem_order');
@@ -890,6 +1004,7 @@ function renderEvent(data) {
       const unlockNote = unlocked ? '' : ` Showing ${previewShown} free preview rows — unlock the full export via Creem ($5).`;
       addMessage('response', `${join ? join + ' ' : ''}Compiled ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.${unlockNote}`);
       persistActiveSession({build_id: id, status: 'Complete', activity: activity.textContent});
+      refreshBuilds();
       break;
     }
     case 'error':
