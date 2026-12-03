@@ -85,7 +85,7 @@ class Workspace(BaseHTTPRequestHandler):
                 data = json.loads(latest.read_text(encoding="utf-8"))
                 build_id = data["id"]
                 total_rows = int(data.get("rows", 0))
-                creem_receipt = creem_billing.get_build_receipt(build_id)
+                creem_receipt = creem_billing.sync_pending_build_order(build_id)
                 unlocked = bool(creem_receipt and creem_receipt.get("paid"))
                 preview_cap = 30 if unlocked else creem_billing.free_preview_limit(total_rows)
                 with latest.with_name("dataset.jsonl").open(encoding="utf-8") as file:

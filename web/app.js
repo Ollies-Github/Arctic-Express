@@ -278,6 +278,46 @@ function updatePaywallUI({id, totalRows, shownRows, lockedRows, unlocked, receip
   paywallCard.hidden = false;
 }
 
+let activePollId = 0;
+
+async function pollCreemOrder(orderToken, targetBuildId, {maxAttempts = 90, intervalMs = 2000} = {}) {
+  const pollId = ++activePollId;
+  showCreemBanner('Waiting for Creem test checkout completion… (complete payment in the Creem tab; this page unlocks automatically)');
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (pollId !== activePollId) return false;
+    try {
+      const response = await fetch(`/creem/order/${encodeURIComponent(orderToken)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Order verification failed.');
+      if (data.paid) {
+        const unlockBuild = data.build_id || targetBuildId || previousBuild;
+        if (unlockBuild) {
+          await loadBuild(unlockBuild);
+        } else {
+          const amt = formatCreemAmount(data.amount, data.currency);
+          showCreemBanner(`Creem test payment verified · Order ${data.order_id} · ${amt}`, 'paid');
+        }
+        addMessage('response', `Creem payment verified (${data.order_id}, ${formatCreemAmount(data.amount, data.currency)}). Full dataset unlocked for download.`);
+        sessionStorage.removeItem('pending-creem-order');
+        if (window.location.search.includes('creem_order=')) {
+          window.history.replaceState({}, '', '/');
+        }
+        return true;
+      }
+      if (data.status === 'expired') {
+        showCreemBanner('That Creem test checkout expired before payment completed.', 'error');
+        sessionStorage.removeItem('pending-creem-order');
+        return false;
+      }
+    } catch (error) {
+      showCreemBanner(`Could not verify Creem order: ${error.message}`, 'error');
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return false;
+}
+
 async function startCreemCheckout(button) {
   if (!previousBuild) {
     showCreemBanner('Build a dataset first so Creem can unlock its full export.', 'error');
@@ -301,7 +341,16 @@ async function startCreemCheckout(button) {
     if (!response.ok || !data.checkout_url) {
       throw new Error(data.error || 'Could not start Creem test checkout.');
     }
-    window.location.assign(data.checkout_url);
+    sessionStorage.setItem('pending-creem-order', JSON.stringify({token: data.token, build_id: previousBuild}));
+    const popup = window.open(data.checkout_url, '_blank', 'noopener');
+    if (!popup) {
+      window.location.assign(data.checkout_url);
+      return;
+    }
+    creemBuildBtn.disabled = false;
+    paywallBtn.disabled = false;
+    button.textContent = originalLabel;
+    await pollCreemOrder(data.token, previousBuild);
   } catch (error) {
     showCreemBanner(`Creem checkout error: ${error.message}`, 'error');
     creemBuildBtn.disabled = false;
@@ -356,35 +405,16 @@ async function initWorkspace() {
   }
 
   if (orderToken) {
-    showCreemBanner('Verifying your Creem payment and unlocking the full dataset…');
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      try {
-        const response = await fetch(`/creem/order/${encodeURIComponent(orderToken)}`);
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Order verification failed.');
-        if (data.paid) {
-          const targetBuild = data.build_id || previousBuild;
-          if (targetBuild) {
-            await loadBuild(targetBuild);
-          } else {
-            const amt = formatCreemAmount(data.amount, data.currency);
-            showCreemBanner(`Creem test payment verified · Order ${data.order_id} · ${amt}`, 'paid');
-          }
-          addMessage('response', `Creem payment verified (${data.order_id}, ${formatCreemAmount(data.amount, data.currency)}). Full dataset unlocked for download.`);
-          window.history.replaceState({}, '', '/');
-          return;
-        }
-        if (data.status === 'expired') {
-          showCreemBanner('That Creem test checkout expired before payment completed.', 'error');
-          break;
-        }
-        showCreemBanner(`Creem order status: ${data.status || 'pending'}. Checking again…`);
-      } catch (error) {
-        showCreemBanner(`Could not verify Creem order: ${error.message}`, 'error');
-        break;
+    const unlocked = await pollCreemOrder(orderToken, previousBuild, {maxAttempts: 10, intervalMs: 1500});
+    if (unlocked) return;
+  } else {
+    try {
+      const pending = JSON.parse(sessionStorage.getItem('pending-creem-order') || 'null');
+      if (pending?.token && (!previousBuild || pending.build_id === previousBuild)) {
+        const unlocked = await pollCreemOrder(pending.token, pending.build_id, {maxAttempts: 2, intervalMs: 1000});
+        if (unlocked) return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
+    } catch {}
   }
 
   await loadBuild(previousBuild).catch(() => {});

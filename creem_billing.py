@@ -160,6 +160,31 @@ def is_build_paid(build_id: str) -> bool:
     return bool(receipt and receipt.get("paid"))
 
 
+def sync_pending_build_order(build_id: str) -> dict | None:
+    """If a build has a pending Creem checkout, check Creem's API so return/refresh always unlocks."""
+    existing = get_build_receipt(build_id)
+    if existing and existing.get("paid"):
+        return existing
+    if not build_id or not api_key():
+        return existing
+    with ORDERS_LOCK:
+        orders = _read_orders()
+        matching = [
+            rec for rec in orders.values()
+            if rec.get("build_id") == build_id and rec.get("checkout_id") and not rec.get("paid")
+        ]
+    if not matching:
+        return existing
+    matching.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    try:
+        verified = verify_order(matching[0]["token"])
+        if verified.get("paid"):
+            return get_build_receipt(build_id) or verified
+    except CreemError:
+        pass
+    return existing
+
+
 def free_preview_limit(total_rows: int) -> int:
     """How many validated rows are visible in the free preview before Creem unlock."""
     if total_rows <= 2:
