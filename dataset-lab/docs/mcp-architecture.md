@@ -1,32 +1,30 @@
-# How a dataset reaches Codex
+# How a buyer uses Derive
 
-The hosted Arctic Dataset Lab exposes six read-only tools. A client can inspect a published collection or supply two small CSV tables from any subject area. Each join returns evidence for its rows and a fingerprint for the complete edition.
+A buyer can inspect data or purchase a prepared release from Codex. Model Context Protocol (MCP) lets Codex discover each server’s tools and call the one the buyer needs.
 
-```mermaid
-flowchart TD
-    Client["Codex with the Arctic Dataset Lab plugin"]
-    Gate["ChatGPT Sites · authenticate and check site access"]
-    Route["POST /mcp · JSON-RPC"]
-    Registry["Tool registry and argument checks"]
-    Catalog["Browse datasets, cards and date coverage"]
-    Retina["Select retinal previews by split and grade"]
-    Preset["Build a county, rail or fMRI edition"]
-    Custom["Join two caller-supplied CSV tables"]
-    Snapshots[("Bundled publisher snapshots and indexes")]
-    Engine["Shared edition builder · match, filter and explain gaps"]
-    Page["Serialize the full edition · SHA-256 · return one page"]
-    Result["Tool result in Codex"]
-    Studio["Website dataset builder"]
+[![A buyer in Codex can explore sources, match records and inspect an edition through the hosted Arctic Dataset Lab. A second path uses the local Derive server to preview a release, complete Creem test checkout and receive a verified file.](./derive-workflow.svg)](./derive-workflow.svg)
 
-    Client --> Gate --> Route
-    Route -->|tools/list| Client
-    Route -->|tools/call| Registry
-    Registry --> Catalog & Retina & Preset & Custom
-    Snapshots --> Catalog & Retina & Preset
-    Catalog & Retina --> Result
-    Preset & Custom --> Engine --> Page --> Result
-    Studio --> Engine
-```
+**To explore data**, the hosted Arctic Dataset Lab matches records from saved publisher sources or two tables the buyer supplies. A match might depend on a shared identifier or an overlap in time. The buyer can inspect the resulting rows, their sources and the fingerprint of the complete edition.
+
+**To buy a release**, the buyer uses the Derive MCP on the seller’s demo Mac. Its current offer is a fixed, ten-row Haxby download. The website also has its own checkout for [editions built in the browser](../app/api/builder/order/route.ts).
+
+## What the buyer does in Codex
+
+1. **“Show me a sample and the price.”** Derive’s `preview_dataset` reads the [local catalog](../../explorer/public/catalog.json) and returns one sample row, the full row count and a USD 5 test price.
+2. **“I’d like this release.”** `buy_dataset` returns a Creem test checkout link and reuses it for the same demo ID. The buyer opens it and confirms on Creem.
+3. **“Deliver my file.”** `execute_purchase` checks the order, product, amount and currency with Creem. A paid test order delivers `labelled-volumes.jsonl`. Derive verifies its SHA-256 fingerprint and reads the delivered rows.
+
+## Scatter plot from the Derive download
+
+Each dot below is one face picture appearing during the experiment. Its horizontal position is the time in seconds. Its vertical position identifies the MRI scan that was being recorded. Each short line spans that scan’s 2.5-second acquisition window.
+
+[![Scatter plot of twelve face-picture onsets across ten MRI scans. Scan 021 contains onsets at 50 and 52 seconds. Scan 025 contains onsets at 60 and 62 seconds.](./derive-stimulus-scatter.svg)](./derive-stimulus-scatter.svg)
+
+The file has **10 rows** because each row represents a scan. Scans 021 and 025 each contain two picture onsets, giving **12 presentations** across the ten rows. The plot describes stimulus timing for participant 1, run 01. [Haxby release 3.0.0](https://openneuro.org/datasets/ds000105/versions/3.0.0) · [Event onsets](https://raw.githubusercontent.com/OpenNeuroDatasets/ds000105/3.0.0/sub-1/func/sub-1_task-objectviewing_run-01_events.tsv) · [Scan timing](https://raw.githubusercontent.com/OpenNeuroDatasets/ds000105/3.0.0/task-objectviewing_bold.json)
+
+## Hosted Atlas tool reference
+
+ChatGPT Sites checks access to the hosted `POST /mcp` route. Codex uses `tools/list` to discover six read-only tools and `tools/call` to run one. The website builder and the hosted MCP use the same code to build editions.
 
 | What you ask for | Which tool to use | What you get |
 | --- | --- | --- |
@@ -46,6 +44,6 @@ Open the [artworks and artists example](https://arctic-dataset-lab.arnz.chatgpt.
 
 The hosted `join_csv_sources` returned five matched records using these inputs and the default options. For example, artist ID `6953` matched *Parc de la Villette project, Paris, France* to Zaha Hadid. The full JSON edition had SHA-256 `696a85783717733585a0f32eb1a452c16dc36ec188abce8c28695aa6447d7c0d`.
 
-The website also offers Keenable discovery and Creem test checkout through separate routes. An MCP join uses neither provider. Copying SKILL.md gives the client usage instructions. Site access and the connected plugin provide authentication.
+Keenable supplies live publisher discovery through a separate website route and can fetch source files during dataset preparation. A hosted MCP join runs against the saved inputs or the CSV text in the request. Site access and the connected plugin provide authentication.
 
 [Request handler](../app/mcp/route.ts) · [Tool registry](../lib/lab-mcp.ts) · [Join and pagination](../lib/lab-mcp-build.ts) · [Shared edition builder](../lib/dataset-builder.ts) · [Connect the private Site plugin](https://arctic-dataset-lab.arnz.chatgpt.site/integrations)

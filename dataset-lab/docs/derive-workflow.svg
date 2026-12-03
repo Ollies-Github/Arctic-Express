@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="586" viewBox="0 0 900 586" role="img" aria-labelledby="title description">
+  <title id="title">How a buyer uses Derive in Codex</title>
+  <desc id="description">Codex lists and calls tools on two MCP servers. Keenable can find publisher pages during source preparation. The hosted Arctic Dataset Lab lets the buyer choose sources, match records and inspect an edition. The local Derive server reads a release from the seller’s catalog, returns a Creem test checkout link, verifies the order and delivers the file.</desc>
+  <defs>
+    <marker id="branch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L7 4 L1 7" fill="none" stroke="#51695e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="step-arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 L6 4 L1 7" fill="none" stroke="#648173" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <style>
+      text { font-family: Geist, "Helvetica Neue", Arial, sans-serif; fill: #172e28; }
+      .hero { font-size: 41px; font-weight: 700; }
+      .sub { font-size: 19px; fill: #456056; }
+      .client { font-size: 23px; font-weight: 700; }
+      .input { font-size: 17px; font-weight: 650; }
+      .input-note { font-size: 14px; fill: #40594e; }
+      .lane { font-size: 26px; font-weight: 700; }
+      .scope { font-size: 16px; }
+      .step { font-size: 21px; font-weight: 650; }
+      .detail { font-size: 16px; fill: #40594e; }
+      .branch { fill: none; stroke: #51695e; stroke-width: 2; stroke-linejoin: round; }
+      .stem { fill: none; stroke: #648173; stroke-width: 1.8; marker-end: url(#step-arrow); }
+      .point { fill: #fffef9; stroke: #517565; stroke-width: 2; }
+      .white { fill: #fffef9; }
+      .light { fill: #d7e8dd; }
+    </style>
+  </defs>
+  <rect width="900" height="586" rx="16" fill="#f3f5ef"/>
+  <text x="36" y="58" class="hero">How a buyer uses Derive</text>
+  <text x="38" y="91" class="sub">From Codex, explore data or buy a prepared release.</text>
+
+  <rect x="36" y="118" width="248" height="57" rx="10" fill="#e8eee6" stroke="#c1cec1"/>
+  <text x="50" y="141" class="input">Keenable</text>
+  <text x="50" y="163" class="input-note">Can find source pages during prep.</text>
+  <path class="branch" d="M142 175 V216" stroke-dasharray="4 5" marker-end="url(#branch-arrow)"/>
+
+  <rect x="311" y="118" width="278" height="57" rx="12" fill="#fffef9" stroke="#647d70" stroke-width="1.8"/>
+  <text x="450" y="143" text-anchor="middle" class="client">Buyer in Codex</text>
+  <text x="450" y="164" text-anchor="middle" class="input-note">MCP client lists and calls tools</text>
+  <path class="branch" d="M450 175 V195"/>
+  <path class="branch" d="M450 195 H235 V216" marker-end="url(#branch-arrow)"/>
+  <path class="branch" d="M450 195 H665 V216" marker-end="url(#branch-arrow)"/>
+
+  <rect x="616" y="118" width="248" height="57" rx="10" fill="#e8eee6" stroke="#c1cec1"/>
+  <text x="630" y="141" class="input">Seller’s catalog</text>
+  <text x="630" y="163" class="input-note">Stores the prepared release records.</text>
+  <path class="branch" d="M758 175 V216" stroke-dasharray="4 5" marker-end="url(#branch-arrow)"/>
+
+  <rect x="36" y="223" width="398" height="335" rx="15" fill="#fffef9" stroke="#aabdb2" stroke-width="1.5"/>
+  <path d="M51 223 H419 Q434 223 434 238 V297 H36 V238 Q36 223 51 223Z" fill="#e1ebe0"/>
+  <text x="59" y="257" class="lane">Arctic Dataset Lab</text>
+  <text x="60" y="282" class="scope">Hosted MCP · Explore data</text>
+  <g aria-label="Explore data">
+    <path d="M65 341 V391" class="stem"/><path d="M65 420 V470" class="stem"/>
+    <circle cx="65" cy="331" r="6" class="point"/><circle cx="65" cy="410" r="6" class="point"/><circle cx="65" cy="489" r="6" class="point"/>
+    <text x="85" y="337" class="step">Choose the sources</text>
+    <text x="85" y="363" class="detail">Use saved sources or supply two tables.</text>
+    <text x="85" y="416" class="step">Match records</text>
+    <text x="85" y="442" class="detail">Join sources by a shared key or time.</text>
+    <text x="85" y="495" class="step">Inspect the result</text>
+    <text x="85" y="521" class="detail">Get rows, source links and an edition ID.</text>
+  </g>
+
+  <rect x="466" y="223" width="398" height="335" rx="15" fill="#fffef9" stroke="#799787" stroke-width="1.5"/>
+  <path d="M481 223 H849 Q864 223 864 238 V297 H466 V238 Q466 223 481 223Z" fill="#174b3a"/>
+  <text x="489" y="257" class="lane white">Derive</text>
+  <text x="490" y="282" class="scope light">Local MCP · Buy a release</text>
+  <g aria-label="Buy a release">
+    <path d="M495 341 V391" class="stem"/><path d="M495 420 V470" class="stem"/>
+    <circle cx="495" cy="331" r="6" class="point"/><circle cx="495" cy="410" r="6" class="point"/><circle cx="495" cy="489" r="6" class="point"/>
+    <text x="515" y="337" class="step">Preview the release</text>
+    <text x="515" y="363" class="detail">See a sample row and the test price.</text>
+    <text x="515" y="416" class="step">Complete test checkout</text>
+    <text x="515" y="442" class="detail">Follow Derive’s link and confirm on Creem.</text>
+    <text x="515" y="495" class="step">Receive the file</text>
+    <text x="515" y="521" class="detail">Derive verifies the order and file hash.</text>
+  </g>
+</svg>
