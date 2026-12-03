@@ -81,6 +81,8 @@ let catalog,
   unresolved = [],
   joined = null,
   previousEvidence = null,
+  checkedRecord = null,
+  checkTicket = 0,
   viewRows = [],
   pendingBrief = 0;
 function element(tag, value) {
@@ -321,6 +323,17 @@ function render() {
       );
   }
   viewRows = found;
+  if (
+    checkedRecord &&
+    (checkedRecord.topic !== topic ||
+      checkedRecord.release !== snapshot ||
+      !found.some((r) => r.id === checkedRecord.id))
+  ) {
+    checkedRecord = null;
+    checkTicket++;
+    $("recordproof").hidden = true;
+    $("recordproof").replaceChildren();
+  }
   $("count").textContent = found.length;
   $("unit").textContent = s.unit;
   $("decision").textContent = gaps.length ? gaps.join(" ") : reason;
@@ -359,6 +372,13 @@ function render() {
       tr.append(element("td", v));
     const td = element("td");
     td.append(link("Source ↗", r.source));
+    if (key === "rail" || key === "mri") {
+      const verify = element("button", "Check join");
+      verify.className = "quiet row-check";
+      verify.setAttribute("aria-label", "Check join for " + r.id);
+      verify.onclick = () => verifyRecord(r.id);
+      td.append(verify);
+    }
     if (key === "mri" && ["sub-03286", "sub-10975"].includes(r.id)) {
       const inspect = element("a", "View in 3D");
       inspect.href = "#studio";
@@ -386,6 +406,37 @@ function render() {
   $("sources").replaceChildren(
     ...catalog.sources[key].map((url, i) => link(s.sources[i] + " ↗", url)),
   );
+}
+function showReceipt(panel, receipt) {
+  panel.replaceChildren(element("h4", receipt.status + " · " + receipt.id));
+  const fields = element("dl");
+  for (const [k, v] of Object.entries(receipt.fields))
+    fields.append(element("dt", k), element("dd", String(v)));
+  panel.append(fields);
+  for (const [title, url] of Object.entries(receipt.sources))
+    panel.append(link(title + " ↗", url));
+  panel.append(
+    element("small", "One public record · Checked " + receipt.checked_utc),
+  );
+}
+async function verifyRecord(id) {
+  const panel = $("recordproof");
+  const ticket = ++checkTicket;
+  const release = $("snapshot").value;
+  checkedRecord = { topic, release, id };
+  panel.hidden = false;
+  panel.textContent = "Comparing both publisher records for " + id + "…";
+  panel.scrollIntoView({ block: "center" });
+  try {
+    const receipt = await post("/api/record-evidence", { topic, release, id });
+    apiUsage.keen += receipt.completed_fetches;
+    refreshUsage();
+    if (ticket !== checkTicket) return;
+    checkedRecord.receipt = receipt;
+    showReceipt(panel, receipt);
+  } catch (e) {
+    if (ticket === checkTicket) panel.textContent = e.message;
+  }
 }
 function report() {
   return {
@@ -433,6 +484,7 @@ function report() {
     records: viewRows,
     sources: catalog.sources[topic],
     discovery: previousEvidence,
+    ...(checkedRecord?.receipt ? { sample_check: checkedRecord.receipt } : {}),
   };
 }
 function download(data, name) {
@@ -984,6 +1036,12 @@ async function init() {
         const b = element("button", "Download purchased report");
         b.onclick = () => download(r.report, "coverage-report.json");
         $("payment").append(b);
+        if (r.report.sample_check) {
+          const receipt = element("section");
+          receipt.className = "paid-proof";
+          showReceipt(receipt, r.report.sample_check);
+          $("payment").after(receipt);
+        }
       } else if (r.paid)
         $("payment").textContent =
           "Test order verified · " + r.status + ". Refresh to check delivery.";

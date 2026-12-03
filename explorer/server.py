@@ -17,6 +17,7 @@ import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from release_watch import compare as compare_release
+from record_evidence import SUPPORTED as RECORD_CHECKS, check_record
 
 ROOT = Path(__file__).resolve().parent
 PORT = int(os.getenv("EXPLORER_PORT", "8731"))
@@ -339,6 +340,12 @@ def run_one_job():
                 "follow_up": brief.get("vendor_questions", []),
             },
         }
+        if brief["collection"] in RECORD_CHECKS and brief["records"]:
+            result["sample_check"] = check_record(
+                brief["collection"],
+                brief["records"][0]["id"],
+                brief.get("source_version"),
+            )
         with connect() as db:
             db.execute(
                 "UPDATE jobs SET report=? WHERE token=? AND report IS NULL",
@@ -377,6 +384,7 @@ def create_checkout(brief):
     ) != len(ids):
         raise ValueError("Selected records do not match the saved catalog.")
     brief["records"] = [indexed[item] for item in ids]
+    brief.pop("sample_check", None)  # The worker fetches an independent receipt.
     token = secrets.token_urlsafe(24)
     with connect() as db:
         db.execute(
@@ -536,6 +544,10 @@ class Handler(SimpleHTTPRequestHandler):
                 )
             if self.path == "/api/discover":
                 return self.reply(200, discover(str(args["brief"])))
+            if self.path == "/api/record-evidence":
+                return self.reply(
+                    200, check_record(args["topic"], args["id"], args.get("release"))
+                )
             if self.path == "/api/evidence":
                 return self.reply(200, evidence(args["topic"], args.get("release")))
             if self.path == "/api/interpret":

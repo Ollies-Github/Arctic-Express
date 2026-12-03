@@ -88,6 +88,13 @@ def replay():
             ]
             result = delivery["report"]
             assert result["coverage"]["matching_rows"] == 14
+            sample = result["sample_check"]
+            assert sample["status"] == "Matched" and sample["id"] == "sub-10975"
+            assert sample["fields"]["Matrix version for participant"] == "5.6.1.1"
+            print(
+                "Delivered report contains a live two-source sample check for",
+                sample["id"],
+            )
             assert (
                 result["publisher_check"]["url"]
                 == "https://openneuro.org/datasets/ds004712/versions/2.0.1"

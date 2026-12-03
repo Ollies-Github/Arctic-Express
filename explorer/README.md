@@ -32,3 +32,7 @@ To rebuild the display assets from the pinned public images, use `python3 explor
 The MRI previews use intensity-normalized and resampled ON-Harmony scans from Warrington et al. (2025), *A multi-site, multi-modal travelling-heads resource for brain MRI harmonisation*. [Paper](https://www.nature.com/articles/s41597-025-04822-2) · [CC0 dataset release](https://openneuro.org/datasets/ds004712/versions/2.0.1).
 
 The rail collection covers 31 train 265 departure dates in December 2025. Each Rovaniemi arrival joins to Fintraffic's station directory by country, station code and UIC. Atlas calculates signed delay from published UTC times. The 31 December departure arrived in January. More than 15 minutes late means strictly greater than 900 seconds. Source: Fintraffic / Digitraffic, CC BY 4.0. [Publisher](https://www.digitraffic.fi/en/railway-traffic/) · [Station directory](https://rata.digitraffic.fi/api/v1/metadata/stations) · [License](https://creativecommons.org/licenses/by/4.0/).
+
+## Verify one join
+
+In the MRI or rail results table, click **Check join** on a row. Atlas asks Keenable for both publisher files, reads their structured fields and compares the selected record. The receipt includes the fields used, the source links, the UTC check time, and whether they matched. Missing or unreadable files leave the record pending confirmation. The exported manifest can include this sample receipt. For these collections, a generated coverage report also rechecks its first selected record independently. The cohort count still comes from the full local manifest.

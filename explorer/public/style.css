@@ -527,3 +527,42 @@ details input {
 #railfilter[hidden] {
   display: none;
 }
+.row-check {
+  margin-left: 7px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+#recordproof,
+.paid-proof {
+  margin: 14px 0;
+  padding: 16px;
+  background: #eff5ee;
+  border-left: 3px solid #50816e;
+  border-radius: 4px;
+}
+#recordproof h4,
+.paid-proof h4 {
+  margin: 0 0 8px;
+}
+#recordproof dl,
+.paid-proof dl {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.4fr);
+  gap: 4px 12px;
+  font-size: 13px;
+}
+#recordproof dd,
+.paid-proof dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#recordproof a,
+.paid-proof a {
+  font-size: 13px;
+  margin-right: 12px;
+}
+#recordproof small,
+.paid-proof small {
+  display: block;
+  margin-top: 8px;
+}
