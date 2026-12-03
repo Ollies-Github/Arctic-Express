@@ -1,0 +1,1002 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const spec = {
+  mri: {
+    name: "Brain MRI",
+    title: "ON-Harmony",
+    type: "Structural imaging",
+    release: "Release 2.0.1",
+    unit: "matching participants",
+    cols: ["Participant", "Session", "Scanner software"],
+    why: "The participant, Achieva session and software table agree with the T1 header.",
+    sources: ["OpenNeuro release", "Scanner version table"],
+    prompt: "Find MRI scans and combine them with scanner software versions.",
+  },
+  retina: {
+    name: "Retinal imaging",
+    title: "IDRiD",
+    type: "Diabetic retinopathy",
+    release: "Pinned archive",
+    unit: "matching photographs",
+    cols: ["Segmentation image", "Grading image", "DR grade"],
+    why: "Three training photographs share identical bytes across the two tasks. Their filenames differ.",
+    sources: ["Challenge authors", "Archive used for matching"],
+    prompt:
+      "Find labelled DR images from June 2022 and combine them with severity grades.",
+  },
+  ecg: {
+    name: "ECG waveforms",
+    title: "PTB-XL",
+    type: "Electrocardiography",
+    release: "Release 1.0.3",
+    unit: "matching recordings",
+    cols: ["ECG ID", "Patient ID", "Statement"],
+    why: "Fold 10 contains 152 AFIB-labelled recordings from 130 people. Each source link opens the 500 Hz waveform header.",
+    sources: ["PhysioNet release", "SCP statement dictionary"],
+    prompt: "Find ECG waveforms with atrial fibrillation labels.",
+  },
+  coast: {
+    name: "Coastal water levels",
+    title: "The Battery",
+    type: "Coastal observations",
+    release: "1 June 2022 · UTC",
+    unit: "matching timestamps",
+    cols: ["UTC timestamp", "Observed (m)", "Predicted (m)"],
+    why: "NOAA observations and tide predictions matched at six-minute intervals on 1 June at station 8518750. Both use metres relative to MLLW.",
+    sources: ["NOAA observations", "NOAA tide predictions"],
+    prompt: "Combine measured and predicted water levels in June 2022.",
+  },
+  rail: {
+    name: "Finnish rail arrivals",
+    title: "Rovaniemi arrivals",
+    type: "Passenger rail",
+    release: "December 2025 departures",
+    unit: "observed arrivals",
+    cols: ["Departure date", "Station", "Delay (min)"],
+    why: "Atlas matched train 265’s commercial arrival to Fintraffic’s station directory and subtracted scheduled time from actual time. Positive values mean late.",
+    sources: [
+      "Fintraffic / Digitraffic",
+      "Station directory",
+      "Reuse terms",
+      "CC BY 4.0",
+    ],
+    prompt:
+      "Join train 265 arrivals at Rovaniemi to the station directory for December 2025 departures.",
+  },
+  wind: {
+    name: "Wind energy",
+    title: "Block Island",
+    type: "Offshore wind",
+    release: "2024 EIA inventory",
+    unit: "matching turbines",
+    cols: ["Turbine ID", "EIA plant ID", "Turbine capacity"],
+    why: "Five turbines share plant 58035. The plant reports one generator, BIWF, rated at 30 MW.",
+    sources: ["USGS turbine dictionary", "EIA generator inventory · ZIP"],
+    prompt: "Join offshore turbines to the Block Island plant registry.",
+  },
+};
+let catalog,
+  topic = "mri",
+  limit = 6,
+  unresolved = [],
+  joined = null,
+  previousEvidence = null,
+  viewRows = [],
+  pendingBrief = 0;
+function element(tag, value) {
+  const n = document.createElement(tag);
+  if (value !== undefined) n.textContent = value;
+  return n;
+}
+function link(label, url) {
+  const a = element("a", label);
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+function notice(msg) {
+  $("feedback").textContent = msg;
+  $("feedback").hidden = !msg;
+}
+async function post(path, data) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const result = await res.json();
+  if (!res.ok) throw Error(result.error || "Request failed.");
+  return result;
+}
+function reset() {
+  $("snapshot").value = "2.0.1";
+  $("watchresult").replaceChildren();
+  $("watchrelease").checked = false;
+  for (const id of ["month", "version"]) $(id).value = "";
+  for (const id of ["paired", "independent", "over15"]) $(id).checked = false;
+  unresolved = [];
+  joined = null;
+  $("csv").value = "";
+  $("attachstatus").textContent = "";
+  $("removejoin").hidden = true;
+  limit = 6;
+}
+function selectTopic(key, updatePrompt = true) {
+  topic = key;
+  reset();
+  notice("");
+  $("alternatives").replaceChildren();
+  previousEvidence = null;
+  $("live").replaceChildren();
+  $("payment").textContent = "";
+  if (updatePrompt) $("brief").value = spec[key].prompt;
+  $("leftkey").options[0].text = spec[key].cols[0];
+  $("leftkey").options[1].text = spec[key].cols[1];
+  $("leftkey").value = "id";
+  render();
+}
+function drawPreview() {
+  const panel = $("preview");
+  panel.replaceChildren();
+  if (topic === "mri") {
+    const img = element("img");
+    img.alt = "Axial T1 slice from the first studio specimen";
+    img.src = "slice-4.png";
+    const inspect = element("a", "Inspect in 3D ↑");
+    inspect.href = "#studio";
+    inspect.className = "seevolume";
+    panel.append(img, inspect);
+  } else if (topic === "coast") {
+    const chart = element("canvas");
+    chart.width = 520;
+    chart.height = 160;
+    chart.style.width = "100%";
+    chart.setAttribute("role", "img");
+    chart.setAttribute(
+      "aria-label",
+      "Measured and predicted water levels at The Battery on 1 June 2022",
+    );
+    const ctx = chart.getContext("2d");
+    const records = catalog.records.coast;
+    const values = records.flatMap((r) => [Number(r.anchor), Number(r.value)]),
+      min = Math.min(...values),
+      max = Math.max(...values);
+    for (const [field, color] of [
+      ["value", "#ffb99b"],
+      ["anchor", "#9ce3d6"],
+    ]) {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      records.forEach((r, i) => {
+        const x = 8 + (i / (records.length - 1)) * 504,
+          y = 148 - ((Number(r[field]) - min) / (max - min)) * 135;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    const caption = element(
+      "span",
+      "Measured (mint) · predicted (peach) · metres",
+    );
+    caption.className = "chart-caption";
+    panel.append(chart, caption);
+  } else if (topic === "rail") {
+    const rows = catalog.records.rail;
+    const histogram = element("div");
+    histogram.className = "rail-histogram";
+    histogram.append(
+      element("b", "Arrival delay"),
+      element("small", "All observed arrivals · train 265"),
+    );
+    const bounds = [-Infinity, 0, 5, 15, Infinity];
+    ["On time or early", "Up to 5 min", "5–15 min", "Over 15 min"].forEach(
+      (label, i) => {
+        const n = rows.filter(
+          (r) =>
+            r.delay_seconds > bounds[i] * 60 &&
+            r.delay_seconds <= bounds[i + 1] * 60,
+        ).length;
+        const band = element("div");
+        const bar = element("i");
+        bar.style.width = (100 * n) / rows.length + "%";
+        const track = element("span");
+        track.append(bar);
+        band.append(element("span", label), track, element("strong", n));
+        histogram.append(band);
+      },
+    );
+    panel.append(histogram);
+  } else {
+    const diag = element("div");
+    diag.className = "diagram";
+    const info = {
+      retina: ["Segmentation ↔ Grade", "3 byte-identical image pairs"],
+      ecg: ["Waveform ↔ Label", "152 recordings · 130 people"],
+      wind: ["5 turbines → 1 plant", "5 × 6 MW = 30 MW"],
+    }[topic];
+    diag.append(element("b", info[0]), element("span", info[1]));
+    panel.append(diag);
+  }
+}
+function render() {
+  const s = spec[topic];
+  $("title").textContent = s.title;
+  $("modality").textContent = s.type.toUpperCase();
+  $("release").textContent = s.release;
+  $("versions").hidden = topic !== "mri";
+  $("railfilter").hidden = topic !== "rail";
+  $("monthlabel").textContent =
+    topic === "rail" ? "Observed arrival month (UTC)" : "Acquisition month";
+  for (const b of $("collections").children)
+    b.setAttribute("aria-pressed", b.dataset.key === topic);
+  const key = topic,
+    old = $("preview").dataset.topic;
+  if (old !== key) {
+    drawPreview();
+    $("preview").dataset.topic = key;
+  }
+  const snapshot = $("snapshot").value;
+  const release = key === "mri" ? catalog.releases[snapshot] : null;
+  const rows = catalog.records[key];
+  let found = release
+    ? rows.filter((row) => release.participants.includes(row.id))
+    : rows;
+  const delta = $("releasechange");
+  delta.hidden = !release;
+  $("watchpanel").hidden = !release;
+  if (release) {
+    $("release").textContent = "Release " + snapshot;
+    const versions = Object.keys(catalog.releases);
+    const previous = catalog.releases[versions[versions.indexOf(snapshot) - 1]];
+    const software = $("version").value;
+    const qualifying = found.filter(
+      (row) => !software || row.value === software,
+    );
+    const added = previous
+      ? qualifying.filter((row) => !previous.participants.includes(row.id))
+          .length
+      : 0;
+    delta.replaceChildren(
+      element("strong", "Release comparison · "),
+      document.createTextNode(
+        previous
+          ? added +
+              " qualifying participants added since " +
+              versions[versions.indexOf(snapshot) - 1] +
+              ". "
+          : "Baseline. Software groups use the later 2.0.0 version table. ",
+      ),
+      link("Participant table ↗", release.source),
+    );
+  }
+  const gaps = [...unresolved];
+  let reason = s.why;
+  if ($("version").value && key === "mri")
+    found = found.filter((r) => r.value === $("version").value);
+
+  if (key === "rail" && $("over15").checked)
+    found = found.filter((row) => row.delay_seconds > 900);
+
+  if (key === "mri" && $("paired").checked) {
+    found = [];
+    reason =
+      "Each person has one first-session Achieva T1 in this selection. Zero people have both requested versions here.";
+  }
+  if ($("independent").checked) {
+    found = [];
+    gaps.push(
+      key === "retina"
+        ? "All three matches occur in both training sets."
+        : "External cohort independence requires additional provenance.",
+    );
+  }
+  if (unresolved.length) found = [];
+  if (joined) {
+    const k = $("leftkey").value;
+    found = found
+      .filter((r) => joined.map.has(r[k]))
+      .map((r) => ({ ...r, additional: joined.map.get(r[k]) }));
+  }
+  const month = $("month").value;
+  if (month) {
+    const suppliedDate = joined?.field.toLowerCase() === "acquisition_date";
+    found = found.filter(
+      (row) =>
+        (suppliedDate ? row.additional : row.date)?.slice(0, 7) === month,
+    );
+    if (suppliedDate)
+      gaps.push(
+        found.length +
+          (found.length === 1 ? " match uses" : " matches use") +
+          " acquisition dates supplied by your CSV. The publisher does not verify those dates.",
+      );
+    else if (!found.length)
+      gaps.push(
+        "The selected source records lack verified acquisition dates for " +
+          month +
+          ".",
+      );
+  }
+  viewRows = found;
+  $("count").textContent = found.length;
+  $("unit").textContent = s.unit;
+  $("decision").textContent = gaps.length ? gaps.join(" ") : reason;
+  const keyNotes = {
+    mri: "One row per participant in the first Achieva session.",
+    retina:
+      "Exact file identity is the join key. All three are training-set matches.",
+    coast:
+      "One station, UTC timestamp and vertical datum per row. The sample covers one day.",
+    wind: "Each record is a turbine. Plant capacity is counted once.",
+    ecg: "One row per ECG. One patient may contribute multiple recordings.",
+  };
+  $("joindesc").textContent =
+    keyNotes[key] +
+    (joined
+      ? " Joined to " +
+        joined.name +
+        " by exact " +
+        $("leftkey").selectedOptions[0].text +
+        "."
+      : "");
+  const header = element("tr");
+  for (const v of [...s.cols, ...(joined ? [joined.field] : []), "Evidence"])
+    header.append(element("th", v));
+  $("heads").replaceChildren(header);
+  const out = $("rows");
+  out.replaceChildren();
+  for (const r of found.slice(0, limit)) {
+    const tr = element("tr");
+    for (const v of [
+      r.id,
+      r.anchor,
+      r.value,
+      ...(joined ? [r.additional] : []),
+    ])
+      tr.append(element("td", v));
+    const td = element("td");
+    td.append(link("Source ↗", r.source));
+    if (key === "mri" && ["sub-03286", "sub-10975"].includes(r.id)) {
+      const inspect = element("a", "View in 3D");
+      inspect.href = "#studio";
+      inspect.className = "viewrow";
+      inspect.onclick = () => {
+        const sel = $("scanselect");
+        if (!sel.disabled && sel.value !== r.id) {
+          sel.value = r.id;
+          sel.dispatchEvent(new Event("change"));
+        }
+      };
+      td.append(inspect);
+    }
+    tr.append(td);
+    out.append(tr);
+  }
+  if (!found.length) {
+    const td = element("td", "No verified matches under these requirements.");
+    td.colSpan = joined ? 5 : 4;
+    const tr = element("tr");
+    tr.append(td);
+    out.append(tr);
+  }
+  $("more").hidden = found.length <= limit;
+  $("sources").replaceChildren(
+    ...catalog.sources[key].map((url, i) => link(s.sources[i] + " ↗", url)),
+  );
+}
+function report() {
+  return {
+    collection: topic,
+    vendor_questions: [
+      ...unresolved,
+      ...($("month").value && !["rail", "coast"].includes(topic)
+        ? ["Can you document acquisition dates for the requested month?"]
+        : []),
+      ...($("independent").checked
+        ? ["Can you document participant independence from the training set?"]
+        : []),
+      "Which terms permit the intended use and redistribution of derived records?",
+    ],
+    source_version: topic === "mri" ? $("snapshot").value : spec[topic].release,
+    snapshot_source:
+      topic === "mri" ? catalog.releases[$("snapshot").value].source : null,
+    requirements: {
+      month: $("month").value,
+      ...(topic === "rail"
+        ? {
+            delay_over_seconds: $("over15").checked ? 900 : null,
+            month_basis: "actual arrival UTC",
+          }
+        : {}),
+      version: $("version").value,
+      paired: $("paired").checked,
+      independent: $("independent").checked,
+      unresolved,
+    },
+    decision: $("decision").textContent,
+    join: joined
+      ? {
+          filename: joined.name,
+          key: $("leftkey").value,
+          attribute: joined.field,
+        }
+      : null,
+    ...(topic === "rail"
+      ? {
+          attribution:
+            "Fintraffic / Digitraffic, CC BY 4.0. Atlas joined station metadata and calculated delays from published UTC timestamps.",
+        }
+      : {}),
+    records: viewRows,
+    sources: catalog.sources[topic],
+    discovery: previousEvidence,
+  };
+}
+function download(data, name) {
+  const a = element("a");
+  const handle = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  a.href = handle;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(handle), 5000);
+}
+function csvRows(text) {
+  const result = [];
+  let row = [],
+    cell = "",
+    quoted = false;
+  const s = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"') {
+      if (quoted && s[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (c === "," && !quoted) {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\n" && !quoted) {
+      row.push(cell.replace(/\r$/, ""));
+      result.push(row);
+      row = [];
+      cell = "";
+    } else cell += c;
+  }
+  if (quoted) throw Error("CSV has an unclosed quote.");
+  if (cell.length || row.length) {
+    row.push(cell.replace(/\r$/, ""));
+    result.push(row);
+  }
+  return result;
+}
+const conversation = [];
+const apiUsage = {
+  calls: 0,
+  input: 0,
+  output: 0,
+  cached: 0,
+  usd: 0,
+  unpriced: 0,
+  keen: 0,
+};
+const dollars = (n) => "$" + n.toFixed(6);
+function refreshUsage() {
+  const u = apiUsage;
+  $("usagetotal").textContent =
+    u.calls +
+    " model calls · " +
+    dollars(u.usd) +
+    " estimated" +
+    (u.unpriced ? " + unpriced calls" : "");
+  $("usagebreakdown").textContent =
+    "Successful replies in this tab · " +
+    u.input +
+    " input · " +
+    u.output +
+    " output · " +
+    u.cached +
+    " cache tokens.";
+  $("keenusage").textContent =
+    "Keenable · " +
+    u.keen +
+    " completed web calls in this tab. Provider charges unavailable.";
+}
+function addUsage(u) {
+  if (!u) return;
+  apiUsage.calls++;
+  apiUsage.input += u.input_tokens || 0;
+  apiUsage.output += u.output_tokens || 0;
+  apiUsage.cached += (u.cache_read_tokens || 0) + (u.cache_write_tokens || 0);
+  if (Number.isFinite(u.estimated_usd)) apiUsage.usd += u.estimated_usd;
+  else apiUsage.unpriced++;
+  refreshUsage();
+}
+function chatContext() {
+  const state = report();
+  return {
+    recent_questions: conversation.slice(-3),
+    current_collection: topic,
+    release: state.source_version,
+    requirements: state.requirements,
+    matched_records: viewRows.length,
+    unit: spec[topic].unit,
+    // Uploaded CSV values, filenames, headers and row data stay local.
+    local_join_active: Boolean(joined),
+    decision: joined ? "A local CSV join is active." : state.decision,
+  };
+}
+function beginTurn(question) {
+  const turn = element("article");
+  turn.className = "turn";
+  const label = element("span", "YOU");
+  label.className = "reader";
+  const status = element("p", "Reading your question…");
+  turn.append(label, element("p", question), element("b", "Atlas"), status);
+  $("transcript").append(turn);
+  turn.scrollIntoView({ block: "nearest" });
+  return { turn, status };
+}
+function finishTurn(entry, question, f, local) {
+  const snapshot = report();
+  const criteria = [
+    spec[topic].name,
+    f.version ? "software " + f.version : "",
+    f.month || "",
+    f.over_15_minutes ? "over 15 minutes late" : "",
+    f.paired ? "paired participants" : "",
+    f.independent ? "independent cohort" : "",
+    ...(f.unresolved || []),
+  ].filter(Boolean);
+  entry.status.textContent = !viewRows.length
+    ? "I could not verify a record that satisfies all of these requirements."
+    : f.intent === "explain" && f.reply
+      ? f.reply
+      : "I matched on " + criteria.join(" · ") + ".";
+  entry.turn.append(
+    element(
+      "b",
+      viewRows.length + " " + spec[topic].unit + " · " + spec[topic].title,
+    ),
+    element("p", snapshot.decision),
+  );
+  if (viewRows.length) {
+    const matches = element("details");
+    const sample = snapshot.records.slice(0, 5);
+    matches.append(
+      element(
+        "summary",
+        "Inspect " +
+          sample.length +
+          (sample.length === 1 ? " record" : " records"),
+      ),
+    );
+    for (const row of sample) {
+      const rowLine = element("p");
+      rowLine.append(
+        link(row.id, row.source),
+        document.createTextNode(
+          " · " +
+            row.anchor +
+            " · " +
+            row.value +
+            (topic === "rail" ? " min" : ""),
+        ),
+      );
+      matches.append(rowLine);
+    }
+    entry.turn.append(matches);
+  }
+  const take = element("button", "Export these matches ↓");
+  take.className = "quiet";
+  take.onclick = () =>
+    download(snapshot, snapshot.collection + "-manifest.json");
+  entry.turn.append(take);
+  const attach = element("button", "Join a CSV");
+  attach.className = "quiet chatjoin";
+  attach.onclick = () => {
+    if (topic !== snapshot.collection) {
+      attach.textContent =
+        "Select " + spec[snapshot.collection].name + " first";
+      return;
+    }
+    const panel = $("csv").closest("details");
+    panel.open = true;
+    panel.scrollIntoView({ block: "center" });
+    $("leftkey").focus({ preventScroll: true });
+  };
+  entry.turn.append(attach);
+  conversation.push(question);
+  entry.turn.append(
+    element(
+      "small",
+      local ? "Saved example · 0 model tokens · $0" : usageLabel(f.usage),
+    ),
+  );
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+function usageLabel(u) {
+  if (!u) return "Provider usage unavailable";
+  const cache = (u.cache_read_tokens || 0) + (u.cache_write_tokens || 0);
+  return (
+    u.model +
+    " · " +
+    (u.input_tokens ?? "unknown") +
+    " in / " +
+    (u.output_tokens ?? "unknown") +
+    " out" +
+    (cache ? " / " + cache + " cache" : "") +
+    " · " +
+    (Number.isFinite(u.estimated_usd)
+      ? dollars(u.estimated_usd) + " estimated"
+      : "cost unavailable")
+  );
+}
+
+async function init() {
+  catalog = await (await fetch("catalog.json")).json();
+  for (const [key, s] of Object.entries(spec)) {
+    const b = element("button", s.name);
+    b.dataset.key = key;
+    b.append(element("small", catalog.records[key].length));
+    b.onclick = () => {
+      pendingBrief++;
+      selectTopic(key);
+    };
+    $("collections").append(b);
+  }
+  const extra = element("details");
+  extra.innerHTML =
+    '<summary>Join your own CSV</summary><p>Choose two columns: an exact key, then the attribute to attach. Files stay in this browser. Name a date column acquisition_date (YYYY-MM-DD) to filter by your own acquisition dates.</p><label for="leftkey">Match first column to</label><select id="leftkey"><option value="id"></option><option value="anchor"></option></select><label for="csv">Two-column CSV</label><input id="csv" type="file" accept=".csv,text/csv"><p id="attachstatus" role="status"></p><button class="quiet" id="removejoin" hidden>Remove CSV</button>';
+  $("evidence").before(extra);
+  $("csv").onchange = async () => {
+    const file = $("csv").files[0];
+    if (!file) return;
+    const start = topic;
+    joined = null;
+    try {
+      if (file.size > 2e6) throw Error("Use a CSV under 2 MB.");
+      const [head, ...rows] = csvRows(await file.text());
+      if (start !== topic) return;
+      if (head?.length !== 2 || !head.every(Boolean) || !rows.length)
+        throw Error("Use a header and two columns of data.");
+      const map = new Map();
+      for (const cells of rows) {
+        if (cells.length !== 2 || !cells[0] || map.has(cells[0]))
+          throw Error("Each CSV key must be present and unique.");
+        if (!cells[1].trim())
+          throw Error("Each joined attribute must have a value.");
+        if (head[1].toLowerCase() === "acquisition_date") {
+          const date = cells[1];
+          const parsed = new Date(date + "T00:00:00Z");
+          if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+            Number.isNaN(parsed.getTime()) ||
+            parsed.toISOString().slice(0, 10) !== date
+          )
+            throw Error("Use valid acquisition dates formatted YYYY-MM-DD.");
+        }
+        map.set(cells[0], cells[1]);
+      }
+      joined = { name: file.name, map, field: head[1] };
+      $("attachstatus").textContent = map.size + " unique keys loaded.";
+    } catch (e) {
+      $("attachstatus").textContent = e.message;
+    }
+    $("removejoin").hidden = !joined;
+    render();
+  };
+  $("removejoin").onclick = () => {
+    joined = null;
+    $("csv").value = "";
+    $("attachstatus").textContent = "";
+    $("removejoin").hidden = true;
+    render();
+  };
+  for (const id of [
+    "month",
+    "version",
+    "snapshot",
+    "independent",
+    "paired",
+    "over15",
+    "leftkey",
+  ])
+    $(id).onchange = () => {
+      limit = 6;
+      if (id === "version" || id === "snapshot")
+        $("watchresult").replaceChildren();
+      if (id === "snapshot") {
+        previousEvidence = null;
+        $("live").replaceChildren();
+      }
+      render();
+    };
+  async function checkRelease() {
+    if (topic !== "mri" || $("checkrelease").disabled) return;
+    const baseline = $("snapshot").value,
+      software = $("version").value;
+    const current = () =>
+      topic === "mri" &&
+      baseline === $("snapshot").value &&
+      software === $("version").value;
+    $("checkrelease").disabled = true;
+    $("watchresult").textContent =
+      "Comparing the publisher’s tagged scan files and version table…";
+    try {
+      const data = await post("/api/releases", { baseline, software });
+      if (!current()) return;
+      const changes =
+        data.added.length + data.changed.length + data.removed.length;
+      const summary = changes
+        ? "Review this update. "
+        : "No qualifying files changed. ";
+      const save = element("button", "Download rebuilt manifest");
+      save.className = "quiet";
+      save.onclick = () => download(data, "on-harmony-release-comparison.json");
+      $("watchresult").replaceChildren(
+        element(
+          "p",
+          summary +
+            baseline +
+            " → " +
+            data.latest +
+            " · " +
+            data.added.length +
+            " added, " +
+            data.removed.length +
+            " removed, " +
+            data.changed.length +
+            " modified. " +
+            data.records.length +
+            " match the scanner selection.",
+        ),
+        link("Publisher release ↗", data.release_source),
+        document.createTextNode(" · "),
+        save,
+      );
+    } catch (error) {
+      if (current()) $("watchresult").textContent = error.message;
+    } finally {
+      $("checkrelease").disabled = false;
+    }
+  }
+  $("checkrelease").onclick = checkRelease;
+  $("watchrelease").onchange = () => {
+    if ($("watchrelease").checked) checkRelease();
+  };
+  setInterval(() => {
+    if ($("watchrelease").checked) checkRelease();
+  }, 300000);
+  $("reset").onclick = () => {
+    pendingBrief++;
+    reset();
+    notice("");
+    render();
+  };
+  $("more").onclick = () => {
+    limit += 30;
+    render();
+  };
+  $("download").onclick = () => download(report(), topic + "-manifest.json");
+  $("refresh").onclick = async () => {
+    const key = topic;
+    $("refresh").disabled = true;
+    $("live").textContent = "Searching the publisher and fetching its page…";
+    try {
+      const e = await post("/api/evidence", {
+        topic: key,
+        release: $("snapshot").value,
+      });
+      apiUsage.keen += 2;
+      refreshUsage();
+      if (key === topic) {
+        previousEvidence = e;
+        $("live").replaceChildren(
+          link(e.title, e.url),
+          element("p", e.excerpt),
+          element(
+            "small",
+            "Fetched " + e.retrieved + " · record manifest is pinned.",
+          ),
+        );
+      }
+    } catch (e) {
+      if (key === topic) $("live").textContent = e.message;
+    } finally {
+      $("refresh").disabled = false;
+    }
+  };
+  $("buy").onclick = async () => {
+    const b = $("buy");
+    b.disabled = true;
+    try {
+      const manifest = report();
+      const result = await post("/api/checkout", {
+        ...manifest,
+        records: manifest.records.map((row) => row.id),
+        join: manifest.join ? { key: manifest.join.key } : null,
+      });
+      if (result.preview) {
+        $("payment").replaceChildren(
+          element(
+            "span",
+            "US$5 one-time sandbox product. Order-linked delivery needs a Creem test API key. ",
+          ),
+          link("Open test checkout ↗", result.url),
+        );
+      } else window.location.assign(result.url);
+    } catch (e) {
+      $("payment").textContent = e.message;
+    } finally {
+      b.disabled = false;
+    }
+  };
+  $("discover").onclick = async () => {
+    const brief = $("brief").value.trim();
+    if (!brief) return;
+    const box = $("discovery");
+    box.hidden = false;
+    box.textContent = "Searching for public dataset sources…";
+    $("discover").disabled = true;
+    try {
+      const result = await post("/api/discover", { brief });
+      apiUsage.keen++;
+      refreshUsage();
+      box.replaceChildren(element("h3", "Dataset candidates"));
+      box.append(
+        element(
+          "p",
+          "Live search results. Each candidate still needs a matching key, access terms and record-level verification.",
+        ),
+      );
+      for (const h of result.results) {
+        const article = element("article");
+        article.append(link(h.title, h.url), element("p", h.excerpt));
+        box.append(article);
+      }
+      if (!result.results.length)
+        box.append(element("p", "No sources found for this brief."));
+      const close = element("button", "Close results");
+      close.className = "quiet";
+      close.onclick = () => (box.hidden = true);
+      box.append(close);
+    } catch (e) {
+      box.textContent = e.message;
+    } finally {
+      $("discover").disabled = false;
+    }
+  };
+  $("ask").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const brief = $("brief").value.trim();
+    if (!brief) return;
+    if ($("sendchat").disabled) return;
+    const stamp = ++pendingBrief;
+    const exact = Object.keys(spec).find(
+      (k) => spec[k].prompt.toLowerCase() === brief.toLowerCase(),
+    );
+    const btn = $("sendchat");
+    const entry = beginTurn(brief);
+    btn.disabled = true;
+    try {
+      const f = exact
+        ? {
+            topics: [exact],
+            month: ["retina", "coast"].includes(exact) ? "2022-06" : "",
+            unresolved: [],
+          }
+        : await post("/api/interpret", {
+            brief,
+            model: $("chatmodel").value,
+            context: chatContext(),
+          });
+      addUsage(f.usage);
+      if (stamp !== pendingBrief) {
+        entry.status.textContent =
+          "The workspace changed before this answer was applied.";
+        entry.turn.append(element("small", usageLabel(f.usage)));
+        return;
+      }
+      if (!f.topics?.length || !spec[f.topics[0]]) {
+        entry.status.textContent =
+          f.reply || "Choose a collection to evaluate this brief.";
+        entry.turn.append(element("small", usageLabel(f.usage)));
+        return;
+      }
+      const applyTopic = (k) => {
+        if (exact || k !== topic) selectTopic(k, false);
+        else $("alternatives").replaceChildren();
+        $("month").value = f.month || "";
+        $("version").value = k === "mri" ? f.version || "" : "";
+        $("paired").checked = k === "mri" && !!f.paired;
+        $("over15").checked = k === "rail" && !!f.over_15_minutes;
+        $("independent").checked = !!f.independent;
+        unresolved = f.unresolved || [];
+        notice(
+          (exact ? "Preset applied. " : "Anthropic interpreted the brief. ") +
+            "Review the requirements before exporting.",
+        );
+        if (f.topics.length > 1) {
+          const group = $("alternatives");
+          group.append(element("span", "Evaluate an alternative: "));
+          for (const choice of f.topics.filter((x) => spec[x])) {
+            const option = element("button", spec[choice].name);
+            option.className = "quiet";
+            option.disabled = choice === k;
+            option.onclick = () => applyTopic(choice);
+            group.append(option);
+          }
+        }
+        render();
+      };
+      applyTopic(f.topics[0]);
+      finishTurn(entry, brief, f, !!exact);
+      $("brief").value = "";
+      $("brief").placeholder = "Ask a follow-up or describe another dataset…";
+    } catch (e) {
+      entry.status.textContent = e.message;
+      entry.turn.append(element("small", "No usage receipt returned."));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  $("newchat").onclick = () => {
+    pendingBrief++;
+    conversation.length = 0;
+    $("transcript").replaceChildren();
+    selectTopic("mri", false);
+    $("brief").value = "";
+    $("brief").focus();
+  };
+  for (const button of document.querySelectorAll("[data-brief]"))
+    button.onclick = () => {
+      $("brief").value = button.dataset.brief;
+      $("brief").focus();
+    };
+  $("brief").onkeydown = (event) => {
+    if (
+      event.key === "Enter" &&
+      (event.metaKey || event.ctrlKey) &&
+      !$("sendchat").disabled
+    ) {
+      event.preventDefault();
+      $("ask").requestSubmit();
+    }
+  };
+  refreshUsage();
+  selectTopic(location.hash === "#rail" ? "rail" : "mri");
+  if (location.hash === "#rail") $("cohorts").scrollIntoView();
+  else $("brief").value = "";
+  const token = new URLSearchParams(location.search).get("report");
+  if (token) {
+    try {
+      const r = await (
+        await fetch("/api/report/" + encodeURIComponent(token))
+      ).json();
+      if (r.paid && r.report) {
+        $("payment").textContent = "Test order verified. ";
+        const b = element("button", "Download purchased report");
+        b.onclick = () => download(r.report, "coverage-report.json");
+        $("payment").append(b);
+      } else if (r.paid)
+        $("payment").textContent =
+          "Test order verified · " + r.status + ". Refresh to check delivery.";
+      else
+        $("payment").textContent =
+          r.error || "Awaiting verified test payment. Refresh to check again.";
+    } catch {
+      $("payment").textContent = "Could not verify this order.";
+    }
+  }
+}
+init().catch(() =>
+  notice(
+    "The saved collection manifest could not be loaded. Reload the local workbench.",
+  ),
+);

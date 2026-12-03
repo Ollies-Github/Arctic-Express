@@ -1,0 +1,19 @@
+{
+  "subject": "sub-10975",
+  "source": "https://s3.amazonaws.com/openneuro.org/ds004712/sub-10975/ses-NOT1ACH001/anat/sub-10975_ses-NOT1ACH001_T1w.nii.gz",
+  "tag": "2.0.1",
+  "source_sha256": "143fb99272f4e8a7522f87257390d0e153dbbc894b6566bf6d56db4af2ee99ce",
+  "native_dimensions": [
+    181,
+    233,
+    198
+  ],
+  "dimensions": [
+    140,
+    165,
+    140
+  ],
+  "spacing_mm": 1.5,
+  "orientation": "RAS",
+  "file": "t1-10975.raw.gz"
+}

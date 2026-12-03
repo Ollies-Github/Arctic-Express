@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#12291f" />
+    <title>Dataset Atlas · Cohort explorer</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="volume.css" />
+    <script defer src="app.js"></script>
+    <script type="module" src="volume.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#chat"
+        ><i class="brandmark" aria-hidden="true"></i>Dataset Atlas</a
+      >
+      <nav class="studionav" aria-label="Workspace">
+        <a href="#studio">Volume studio</a
+        ><a href="#cohorts">Cohort explorer</a>
+      </nav>
+      <a href="#evidence">Source evidence ↗</a>
+    </header>
+    <section id="chat" aria-labelledby="chattitle">
+      <div class="chatlead">
+        <p class="kicker">DATASET ATLAS / WORKSPACE</p>
+        <h1 id="chattitle">Ask about your data.</h1>
+        <p>Build a cohort, combine records, and ask what changed.</p>
+        <details id="usagedrawer">
+          <summary>
+            API usage <span id="usagetotal">0 model calls</span>
+          </summary>
+          <p id="usagebreakdown">Successful calls in this tab.</p>
+          <p id="keenusage">Keenable · 0 completed web calls</p>
+          <p>
+            USD estimates use standard list rates. Check your provider dashboard
+            for invoiced charges.
+          </p>
+          <a
+            href="https://platform.claude.com/docs/en/about-claude/pricing"
+            target="_blank"
+            rel="noreferrer"
+            >Anthropic rates ↗</a
+          >
+        </details>
+      </div>
+      <div class="conversation">
+        <div class="chatbar">
+          <b>Dataset conversation</b
+          ><button type="button" class="quiet" id="newchat">New chat</button>
+        </div>
+        <div id="transcript" role="log" aria-live="polite"></div>
+        <form id="ask">
+          <label for="brief">Your question</label>
+          <textarea
+            id="brief"
+            rows="2"
+            maxlength="1800"
+            placeholder="Find brain MRI scans on scanner software 5.6.1.1."
+          ></textarea>
+          <div class="chatcontrols">
+            <label class="modellabel"
+              >Model
+              <select id="chatmodel">
+                <option value="claude-haiku-5-5">Haiku 5.5</option>
+                <option value="claude-opus-5-5">Opus 5.5</option>
+              </select></label
+            >
+            <button id="sendchat" type="submit">Ask Atlas ↗</button>
+          </div>
+          <p class="chathint">
+            Send public criteria only. Your CSV stays in this browser.
+          </p>
+        </form>
+        <div class="starterrow">
+          <button
+            type="button"
+            data-brief="Which ON-Harmony T1 scans used scanner software 5.6.1.1?"
+          >
+            Compare MRI scans
+          </button>
+          <button
+            type="button"
+            data-brief="Join observed tide heights to predictions for June 2022."
+          >
+            Join tide records
+          </button>
+        </div>
+      </div>
+    </section>
+    <section id="studio" aria-label="MRI volume studio">
+      <div class="studiohead">
+        <div>
+          <p class="studio-kicker">ON-HARMONY <span>/</span> STRUCTURAL MRI</p>
+          <h2 class="studio-title">Volume studio<span>.</span></h2>
+        </div>
+        <div class="scanid">
+          <label for="scanselect">Scan specimen</label
+          ><select id="scanselect">
+            <option value="sub-03286">sub-03286 · 5.3.0.3</option>
+            <option value="sub-10975">sub-10975 · 5.6.1.1</option></select
+          ><span>Philips Achieva · 3T · T1w</span>
+        </div>
+      </div>
+      <div class="instrument">
+        <div class="stage">
+          <div class="stagebar">
+            <span class="viewlabel"><i></i>3D viewport</span>
+            <div class="modes" role="group" aria-label="Volume mode">
+              <button data-mode="cut" aria-pressed="true">Cutaway</button
+              ><button data-mode="full" aria-pressed="false">
+                Whole volume</button
+              ><button data-mode="stack" aria-pressed="false">
+                Slice stack
+              </button>
+            </div>
+          </div>
+          <div class="orbit">
+            <canvas
+              id="volume-canvas"
+              tabindex="0"
+              aria-label="Rotate MRI with arrow keys or drag. Use plus and minus to zoom."
+            ></canvas>
+            <div class="camtools" aria-label="Camera">
+              <button id="enlarge" aria-label="Enlarge volume">+</button
+              ><button id="shrink" aria-label="Reduce volume">−</button
+              ><button id="expand" aria-label="Expand viewer">⛶</button>
+            </div>
+            <div class="axes" aria-hidden="true">
+              <canvas id="axes" width="100" height="100"></canvas>
+            </div>
+            <div class="stagehint">Drag to orbit · Scroll to zoom</div>
+            <div id="volstatus" role="status">Loading the T1 volume…</div>
+          </div>
+          <div class="stagefoot">
+            <div>
+              <span class="micro">SECTION PLANE</span>
+              <div
+                class="plane-options"
+                role="group"
+                aria-label="Cut orientation"
+              >
+                <button data-axis="0" aria-pressed="true">Sagittal</button
+                ><button data-axis="1" aria-pressed="false">Coronal</button
+                ><button data-axis="2" aria-pressed="false">Axial</button>
+              </div>
+            </div>
+            <label class="depth"
+              ><span>Slice <output id="depth-value"></output></span
+              ><input
+                id="depth"
+                type="range"
+                min="0"
+                max="129"
+                value="65"
+                aria-label="Slice position" /></label
+            ><button id="reset-camera" title="Reset camera and slices">
+              Reset view
+            </button>
+          </div>
+        </div>
+        <section class="sections" aria-label="Linked anatomical sections">
+          <div class="sectionstitle">
+            <span class="micro">LINKED SECTIONS</span
+            ><span class="linked-icon" aria-hidden="true">⌖</span>
+          </div>
+          <div class="slicegrid"></div>
+          <div class="sectioninfo">
+            <span>Display spacing</span><b>1.5 mm</b>
+          </div>
+        </section>
+      </div>
+      <div class="studiolegend">
+        <span>Research volume · OpenNeuro 2.0.1</span
+        ><a
+          href="https://openneuro.org/datasets/ds004712/versions/2.0.1"
+          target="_blank"
+          rel="noreferrer"
+          >View scan source ↗</a
+        >
+      </div>
+    </section>
+    <main id="cohorts">
+      <div class="sectionhead">
+        <h2 class="cohorttitle">Cohort explorer</h2>
+        <a href="#chat">Back to chat ↑</a>
+      </div>
+      <div class="desk">
+        <aside>
+          <h2>Collections</h2>
+          <nav id="collections" aria-label="Collections"></nav>
+          <h2>Requirements</h2>
+          <label for="month" id="monthlabel">Acquisition month</label
+          ><input id="month" type="month" />
+          <label class="check" id="railfilter" hidden
+            ><input id="over15" type="checkbox" />More than 15 minutes
+            late</label
+          >
+          <div id="versions">
+            <label for="snapshot">Dataset release</label
+            ><select id="snapshot">
+              <option>2.0.1</option>
+              <option>2.0.0</option>
+              <option>1.0.2</option></select
+            ><label for="version">Scanner software</label
+            ><select id="version">
+              <option value="">All versions</option>
+              <option>5.3.0.3</option>
+              <option>5.6.1.1</option></select
+            ><label class="check"
+              ><input id="paired" type="checkbox" />Same person on both
+              versions</label
+            >
+          </div>
+          <label class="check"
+            ><input id="independent" type="checkbox" />Independent evaluation
+            cohort</label
+          ><button id="reset" class="quiet">Clear requirements</button>
+        </aside>
+        <section class="workspace">
+          <button type="button" class="quiet" id="discover">
+            Find additional sources with Keenable
+          </button>
+          <div id="discovery" hidden aria-live="polite"></div>
+          <p id="feedback" role="status" hidden></p>
+          <div id="alternatives"></div>
+          <div class="sectionhead">
+            <div>
+              <p class="kicker" id="modality"></p>
+              <h2 id="title"></h2>
+            </div>
+            <span class="release" id="release"></span>
+          </div>
+          <div class="hero">
+            <div id="preview"></div>
+            <div class="summary">
+              <span class="kicker">MATCH RESULT</span
+              ><strong id="count"></strong>
+              <p id="unit"></p>
+              <p id="decision"></p>
+            </div>
+          </div>
+          <div class="sectionhead">
+            <h3>Joined records</h3>
+            <button id="download" class="quiet">Export manifest ↓</button>
+          </div>
+          <p id="joindesc"></p>
+          <p id="releasechange" role="status"></p>
+          <div id="watchpanel">
+            <button class="quiet" id="checkrelease">
+              Check latest MRI release
+            </button>
+            <label class="check"
+              ><input type="checkbox" id="watchrelease" /> Recheck every 5
+              minutes while open</label
+            >
+            <div id="watchresult" role="status"></div>
+          </div>
+          <div class="tablebox">
+            <table>
+              <thead id="heads"></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <button id="more" class="quiet" hidden>Show more rows</button>
+          <section id="evidence">
+            <div class="sectionhead">
+              <h3>Source evidence</h3>
+              <button id="refresh" class="quiet">
+                Refresh with Keenable ↻
+              </button>
+            </div>
+            <div id="sources"></div>
+            <div id="live" role="status"></div>
+          </section>
+          <div class="order">
+            <div>
+              <h3>Coverage report</h3>
+              <p>
+                Save the current requirements, matching rows and unresolved
+                evidence in one report.
+              </p>
+            </div>
+            <button id="buy">Creem test checkout ↗</button>
+          </div>
+          <p id="payment" role="status"></p>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
