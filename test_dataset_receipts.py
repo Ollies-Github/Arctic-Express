@@ -80,7 +80,7 @@ class DatasetChatTests(unittest.TestCase):
             builder, "search_sources", return_value=[]
         ) as search:
             with self.assertRaisesRegex(builder.BuildError, "three|3 consecutive"):
-                builder.build(request, 5)
+                builder.build(request, 5, use_orchestrator=False)
             self.assertEqual(gather.call_count, 3)
             self.assertEqual(model.call_count, 1)
             self.assertEqual(search.call_args.args[0], "woodworking shop catalog")

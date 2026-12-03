@@ -1,14 +1,19 @@
 """Run the local dataset workspace."""
 
 import argparse
+import io
 import json
 import re
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from shutil import copyfileobj
 from threading import Lock
 from urllib.parse import urlsplit
 
+import creem_billing
 from dataset_builder import BuildError, MAX_ROWS, OUTPUTS, ROOT, build
+
+creem_billing.load_dotenv()
 
 ACTIVE_BUILD = Lock()
 ASSETS = {
@@ -34,11 +39,39 @@ class Workspace(BaseHTTPRequestHandler):
         with file.open("rb") as stream:
             copyfileobj(stream, self.wfile)
 
+    def send_json(self, status_code, data):
+        payload = json.dumps(data).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
     def do_GET(self):
         path = urlsplit(self.path).path
         if path in ASSETS:
             filename, media_type = ASSETS[path]
             self.send_file(ROOT / "web" / filename, media_type)
+            return
+        if path == "/creem/status":
+            self.send_json(
+                200,
+                {
+                    "configured": creem_billing.is_configured(),
+                    "mode": "test" if "test-api" in creem_billing.api_base() else "live",
+                    "product_id": creem_billing.product_id() or None,
+                },
+            )
+            return
+        order_match = re.fullmatch(r"/creem/order/([A-Za-z0-9_-]{8,80})", path)
+        if order_match:
+            try:
+                order = creem_billing.verify_order(order_match[1])
+                self.send_json(200, order)
+            except creem_billing.CreemError as error:
+                code = 404 if "Unknown" in str(error) else 502
+                self.send_json(code, {"error": str(error)})
             return
         build_match = re.fullmatch(r"/builds/(\d{8}-[a-f0-9]{12})", path)
         if path == "/latest-build" or build_match:
@@ -52,37 +85,120 @@ class Workspace(BaseHTTPRequestHandler):
             summary = None
             if latest:
                 data = json.loads(latest.read_text(encoding="utf-8"))
+                build_id = data["id"]
+                total_rows = int(data.get("rows", 0))
+                creem_receipt = creem_billing.sync_pending_build_order(build_id)
+                unlocked = bool(creem_receipt and creem_receipt.get("paid"))
+                preview_cap = 30 if unlocked else creem_billing.free_preview_limit(total_rows)
                 with latest.with_name("dataset.jsonl").open(encoding="utf-8") as file:
                     receipt = {key: data[key] for key in ("keenable_usage", "claude_calls", "claude_usage", "estimated_api_costs_usd") if key in data}
-                    summary = {**receipt, "id": data["id"], "rows": data["rows"],
-                               "download_filename": data.get("download_filename"),
-                               "enriched_rows": data.get("enriched_rows", 0),
-                               "preview": [json.loads(line) for _, line in zip(range(5), file)]}
-            payload = json.dumps(summary).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(payload)
+                    preview_rows = [json.loads(line) for _, line in zip(range(preview_cap), file)]
+                    summary = {
+                        **receipt,
+                        "id": build_id,
+                        "rows": total_rows,
+                        "download_filename": data.get("download_filename"),
+                        "enriched_rows": data.get("enriched_rows", 0),
+                        "model_plan": data.get("model_plan"),
+                        "unlocked": unlocked,
+                        "preview_limit": preview_cap,
+                        "locked_rows": 0 if unlocked else max(0, total_rows - len(preview_rows)),
+                        "creem_receipt": creem_receipt,
+                        "preview": preview_rows,
+                    }
+            self.send_json(200, summary)
             return
-        match = re.fullmatch(r"/download/(\d{8}-[a-f0-9]{12})/(dataset\.jsonl|manifest\.json|dataset\.zip)", path)
+        match = re.fullmatch(r"/download/(\d{8}-[a-f0-9]{12})/(dataset\.jsonl|preview\.jsonl|preview\.zip|manifest\.json|dataset\.zip|creem_receipt\.json)", path)
         if match:
             run_id, filename = match.groups()
-            content_type = {"dataset.jsonl": "application/x-ndjson", "manifest.json": "application/json",
-                            "dataset.zip": "application/zip"}[filename]
+            if filename in {"dataset.jsonl", "dataset.zip"} and not creem_billing.is_build_paid(run_id):
+                self.send_json(402, {"error": "Complete Creem checkout to unlock and download the full dataset."})
+                return
+            if filename in {"preview.jsonl", "preview.zip"}:
+                source_file = OUTPUTS / run_id / "dataset.jsonl"
+                manifest_file = OUTPUTS / run_id / "manifest.json"
+                if not source_file.is_file() or not manifest_file.is_file():
+                    self.send_error(404)
+                    return
+                total_rows = int(json.loads(manifest_file.read_text(encoding="utf-8")).get("rows", 0))
+                cap = creem_billing.free_preview_limit(total_rows)
+                with source_file.open(encoding="utf-8") as handle:
+                    sample_lines = [line for _, line in zip(range(cap), handle)]
+                sample_bytes = "".join(sample_lines).encode("utf-8")
+                if filename == "preview.jsonl":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Content-Length", str(len(sample_bytes)))
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Disposition", 'attachment; filename="preview.jsonl"')
+                    self.end_headers()
+                    self.wfile.write(sample_bytes)
+                    return
+                buffer = io.BytesIO()
+                images_root = (OUTPUTS / run_id / "images").resolve()
+                with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("preview.jsonl", sample_bytes)
+                    for line in sample_lines:
+                        try:
+                            row_obj = json.loads(line)
+                        except ValueError:
+                            continue
+                        rel_img = row_obj.get("image")
+                        if isinstance(rel_img, str) and rel_img.startswith("images/"):
+                            candidate = (OUTPUTS / run_id / rel_img).resolve()
+                            if candidate.parent == images_root and candidate.is_file():
+                                archive.write(candidate, rel_img)
+                zip_bytes = buffer.getvalue()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(zip_bytes)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Disposition", 'attachment; filename="preview.zip"')
+                self.end_headers()
+                self.wfile.write(zip_bytes)
+                return
+            content_type = {
+                "dataset.jsonl": "application/x-ndjson",
+                "manifest.json": "application/json",
+                "creem_receipt.json": "application/json",
+                "dataset.zip": "application/zip",
+            }[filename]
             self.send_file(OUTPUTS / run_id / filename, content_type, attachment=True)
             return
-        match = re.fullmatch(r"/image/(\d{8}-[a-f0-9]{12})/(row-\d{4,6}\.(?:jpg|png))", path)
+        match = re.fullmatch(r"/image/(\d{8}-[a-f0-9]{12})/(row-(\d{4,6})\.(?:jpg|png))", path)
         if match:
-            run_id, filename = match.groups()
+            run_id, filename, row_num_str = match.groups()
+            if not creem_billing.is_build_paid(run_id):
+                manifest_file = OUTPUTS / run_id / "manifest.json"
+                if manifest_file.is_file():
+                    total_rows = int(json.loads(manifest_file.read_text(encoding="utf-8")).get("rows", 0))
+                    if int(row_num_str) > creem_billing.free_preview_limit(total_rows):
+                        self.send_json(402, {"error": "Complete Creem checkout to unlock images beyond the free preview."})
+                        return
             content_type = "image/png" if filename.endswith(".png") else "image/jpeg"
             self.send_file(OUTPUTS / run_id / "images" / filename, content_type)
             return
         self.send_error(404)
 
     def do_POST(self):
-        if urlsplit(self.path).path != "/build":
+        path = urlsplit(self.path).path
+        if path == "/creem/webhook":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 65_536:
+                    self.send_json(413, {"error": "Webhook payload too large."})
+                    return
+                raw = self.rfile.read(length)
+                result = creem_billing.handle_webhook(raw, self.headers.get("creem-signature", ""))
+                self.send_json(200, result)
+            except creem_billing.CreemError as error:
+                code = 403 if "signature" in str(error).lower() else 400
+                self.send_json(code, {"error": str(error)})
+            return
+
+        if path not in {"/build", "/creem/checkout"}:
             self.send_error(404)
             return
         if self.headers.get("Content-Type", "").partition(";")[0] != "application/json":
@@ -91,6 +207,37 @@ class Workspace(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "").partition(":")[0]
         if host not in {"127.0.0.1", "localhost"} or self.headers.get("Sec-Fetch-Site") == "cross-site":
             self.send_error(403)
+            return
+
+        if path == "/creem/checkout":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 <= length <= 10_000:
+                    raise ValueError()
+                payload = json.loads(self.rfile.read(length)) if length else {}
+                build_id = payload.get("build_id")
+                if build_id is not None and not re.fullmatch(r"\d{8}-[a-f0-9]{12}", str(build_id)):
+                    raise ValueError()
+                rows = payload.get("rows")
+                if rows is not None and (type(rows) is not int or rows < 0):
+                    raise ValueError()
+                units = payload.get("units", 1)
+                if type(units) is not int or not 1 <= units <= 1000:
+                    raise ValueError()
+            except (ValueError, KeyError, TypeError, AttributeError):
+                self.send_json(400, {"error": "Invalid Creem checkout request."})
+                return
+            try:
+                host_header = self.headers.get("Host", f"127.0.0.1:{self.server.server_port}")
+                checkout = creem_billing.create_checkout(
+                    base_url=f"http://{host_header}",
+                    build_id=build_id,
+                    rows=rows,
+                    units=units,
+                )
+                self.send_json(200, checkout)
+            except creem_billing.CreemError as error:
+                self.send_json(502, {"error": str(error)})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -121,9 +268,20 @@ class Workspace(BaseHTTPRequestHandler):
             self.close_connection = True
             try:
                 self.client_disconnected = False
-                result = build(brief, count, self.emit, budget=budget, keenable_budget=keenable_budget,
+                self._streamed_rows = 0
+                self._preview_cap = creem_billing.free_preview_limit(count)
+                result = build(brief, count, self.emit_build_event, budget=budget, keenable_budget=keenable_budget,
                                claude_budget=claude_budget, previous_build_id=previous_build_id)
-                self.emit("complete", manifest={key: value for key, value in result.items() if key != "sources"})
+                total_rows = int(result.get("rows", 0))
+                unlocked = creem_billing.is_build_paid(result["id"])
+                final_cap = 30 if unlocked else creem_billing.free_preview_limit(total_rows)
+                manifest = {
+                    **{key: value for key, value in result.items() if key != "sources"},
+                    "unlocked": unlocked,
+                    "preview_limit": final_cap,
+                    "locked_rows": 0 if unlocked else max(0, total_rows - min(self._streamed_rows, final_cap)),
+                }
+                self.emit("complete", manifest=manifest)
             except BuildError as error:
                 self.emit("error", message=str(error))
         except (BrokenPipeError, ConnectionResetError):
@@ -131,8 +289,18 @@ class Workspace(BaseHTTPRequestHandler):
         finally:
             ACTIVE_BUILD.release()
 
+    def emit_build_event(self, event, **info):
+        if event == "catalog" and isinstance(info.get("requested"), int):
+            self._preview_cap = creem_billing.free_preview_limit(info["requested"])
+        if event == "row":
+            self._streamed_rows += 1
+            if self._streamed_rows > self._preview_cap:
+                self.emit("row_locked", index=self._streamed_rows)
+                return
+        self.emit(event, **info)
+
     def emit(self, event, **info):
-        if event in {"requirements", "enrichment_evidence", "enrichment_review", "enrichment_audit", "coverage", "source_warning"}:
+        if event in {"requirements", "model_plan", "enrichment_evidence", "enrichment_review", "enrichment_audit", "coverage", "source_warning"}:
             self.log_message("%s %s", event, json.dumps(info, ensure_ascii=False))
         if self.client_disconnected:
             return

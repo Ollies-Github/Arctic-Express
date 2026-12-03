@@ -6,10 +6,22 @@ const claudeBudget = document.querySelector('#claude-budget');
 const submit = document.querySelector('#submit');
 const status = document.querySelector('#status');
 const activity = document.querySelector('#activity');
+const modelPlanBox = document.querySelector('#model-plan');
 const sourceList = document.querySelector('#sources');
 const outputRows = document.querySelector('#output-rows');
 const counts = document.querySelector('#counts');
 const downloads = document.querySelector('#downloads');
+const datasetLink = document.querySelector('#dataset-link');
+const previewLink = document.querySelector('#preview-link');
+const manifestLink = document.querySelector('#manifest-link');
+const creemBuildBtn = document.querySelector('#creem-build-checkout');
+const creemReceiptLink = document.querySelector('#creem-receipt-link');
+const creemBanner = document.querySelector('#creem-banner');
+const paywallCard = document.querySelector('#paywall-card');
+const paywallPill = document.querySelector('#paywall-pill');
+const paywallTitle = document.querySelector('#paywall-title');
+const paywallCopy = document.querySelector('#paywall-copy');
+const paywallBtn = document.querySelector('#paywall-checkout');
 const conversation = document.querySelector('#conversation');
 const newConversation = document.querySelector('#new-conversation');
 const stageItems = [...document.querySelectorAll('[data-stage]')];
@@ -27,6 +39,8 @@ const examples = {
 };
 
 let accepted = 0;
+let previewShown = 0;
+let lockedCount = 0;
 let rejected = 0;
 let previousBuild = sessionStorage.getItem('dataset-conversation-build') || null;
 let history;
@@ -123,7 +137,9 @@ function selectStage(name) {
 }
 
 function updateCounts() {
-  counts.textContent = [`${accepted} validated`, `${rejected} rejected`].join(' · ');
+  const parts = [`${accepted} validated`, `${rejected} rejected`];
+  if (lockedCount > 0) parts.push(`${previewShown} shown in free preview · ${lockedCount} locked`);
+  counts.textContent = parts.join(' · ');
 }
 
 function formatSpend(costs) {
@@ -167,7 +183,7 @@ async function answerUsageQuestion(message) {
       return true;
     }
     showUsage(manifest);
-    showDownloads(manifest.id);
+    await loadBuild(manifest.id);
     addMessage('response', `For the ${manifest.rows}-row export: ${document.querySelector('#usage').textContent}. Reading this receipt used no provider calls.`);
   } catch {
     addMessage('response', 'I could not read the saved receipt. Retry when the dataset server is available.');
@@ -175,29 +191,283 @@ async function answerUsageQuestion(message) {
   return true;
 }
 
-function showDownloads(id, filename = 'dataset.jsonl') {
-  const link = document.querySelector('#dataset-link');
-  link.href = `/download/${id}/${filename}`;
-  link.textContent = filename === 'dataset.zip' ? 'Download images ZIP' : 'Download JSONL';
-  document.querySelector('#manifest-link').href = `/download/${id}/manifest.json`;
-  downloads.hidden = false;
+function formatCreemAmount(amount, currency) {
+  if (amount == null) return '$5.00';
+  try {
+    return new Intl.NumberFormat('en-US', {style: 'currency', currency: currency || 'USD'}).format(Number(amount) / 100);
+  } catch {
+    return `${(Number(amount) / 100).toFixed(2)} ${currency || 'USD'}`;
+  }
+}
+
+function showCreemBanner(text, tone = '') {
+  creemBanner.textContent = text;
+  creemBanner.className = `creem-banner${tone ? ' ' + tone : ''}`;
+  creemBanner.hidden = false;
+}
+
+function renderModelPlan(plan) {
+  if (!plan || !plan.tables || !plan.tables.length) {
+    modelPlanBox.hidden = true;
+    return;
+  }
+  modelPlanBox.replaceChildren();
+  const modeLabel = plan.needs_bridge_join && plan.join_strategy?.bridge_field
+    ? `Multi-source synthesis on ${plan.join_strategy.bridge_field}`
+    : (plan.include_images ? 'Multimodal photo + structured attributes' : 'Autonomous Claude orchestration');
+  const photoSuffix = plan.include_images && plan.needs_bridge_join ? ' + verified photos' : '';
+  modelPlanBox.append(element('h3', `Orchestrator Plan · ${plan.task_type} (${modeLabel}${photoSuffix})`));
+  if (plan.reasoning) modelPlanBox.append(element('p', plan.reasoning));
+  const list = element('ul');
+  for (const table of plan.tables) {
+    const item = element('li');
+    const fieldList = (table.fields || []).map((f) => f.unit ? `${f.name} (${f.unit})` : f.name).join(', ');
+    item.append(element('strong', `${table.name}: `), document.createTextNode(fieldList));
+    list.append(item);
+  }
+  modelPlanBox.append(list);
+  modelPlanBox.hidden = false;
+}
+
+function hydratePreviewImages(id) {
   for (const image of outputRows.querySelectorAll('img[data-filename]')) {
     image.src = `/image/${id}/${image.dataset.filename}`;
   }
 }
 
-const initialBuild = previousBuild;
-fetch(initialBuild ? `/builds/${encodeURIComponent(initialBuild)}` : '/latest-build').then((response) => response.ok ? response.json() : null).then((latest) => {
-  if (latest && initialBuild === previousBuild && status.textContent === 'Ready') {
-    counts.textContent = `${initialBuild ? 'Your export' : 'Latest export'} has ${latest.rows.toLocaleString()} rows.`;
-    for (const row of latest.preview || []) renderRow(row);
-    showDownloads(latest.id, latest.download_filename || undefined);
-    showUsage(latest);
+function updatePaywallUI({id, totalRows, shownRows, lockedRows, unlocked, receipt, downloadFilename}) {
+  const filename = downloadFilename || 'dataset.jsonl';
+  const isZip = filename === 'dataset.zip';
+  manifestLink.href = `/download/${id}/manifest.json`;
+  previewLink.href = isZip ? `/download/${id}/preview.zip` : `/download/${id}/preview.jsonl`;
+  previewLink.textContent = isZip ? 'Download free preview ZIP' : 'Download free preview JSONL';
+  datasetLink.href = `/download/${id}/${filename}`;
+  downloads.hidden = false;
+  hydratePreviewImages(id);
+
+  if (unlocked) {
+    paywallCard.hidden = true;
+    creemBuildBtn.hidden = true;
+    previewLink.hidden = true;
+    datasetLink.hidden = false;
+    datasetLink.textContent = isZip
+      ? `Download images ZIP (${totalRows.toLocaleString()} rows)`
+      : `Download JSONL (${totalRows.toLocaleString()} rows)`;
+    creemReceiptLink.href = `/download/${id}/creem_receipt.json`;
+    creemReceiptLink.hidden = false;
+    if (receipt) {
+      const amt = formatCreemAmount(receipt.amount, receipt.currency);
+      const idPart = receipt.order_id ? `Order ${receipt.order_id}` : `Checkout ${receipt.checkout_id || ''}`;
+      showCreemBanner(`Dataset unlocked via Creem · ${idPart} · ${amt}${receipt.customer_email ? ` · ${receipt.customer_email}` : ''}`, 'paid');
+    }
+    return;
   }
-}).catch(() => {});
+
+  datasetLink.hidden = true;
+  creemReceiptLink.hidden = true;
+  previewLink.hidden = false;
+  creemBuildBtn.hidden = false;
+  creemBuildBtn.disabled = false;
+  creemBuildBtn.textContent = `Unlock all ${totalRows.toLocaleString()} rows ($5) ↗`;
+
+  paywallPill.textContent = `Free preview · ${shownRows} of ${totalRows.toLocaleString()} validated rows`;
+  paywallTitle.textContent = lockedRows > 0
+    ? `${lockedRows.toLocaleString()} more validated ${lockedRows === 1 ? 'row is' : 'rows are'} locked`
+    : `Unlock full ${isZip ? 'images ZIP' : 'JSONL'} export`;
+  paywallCopy.textContent = `You are viewing the free sample rows and provenance manifest. Complete Creem checkout ($5 test mode) to unlock all validated rows and download ${filename}.`;
+  paywallBtn.disabled = false;
+  paywallBtn.textContent = 'Unlock full dataset ($5) ↗';
+  paywallCard.hidden = false;
+}
+
+let activePollId = 0;
+
+async function pollCreemOrder(orderToken, targetBuildId, {maxAttempts = 90, intervalMs = 2000} = {}) {
+  const pollId = ++activePollId;
+  showCreemBanner('Waiting for Creem test checkout completion… (complete payment in the Creem tab; this page unlocks automatically)');
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (pollId !== activePollId) return false;
+    try {
+      const response = await fetch(`/creem/order/${encodeURIComponent(orderToken)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Order verification failed.');
+      if (data.paid) {
+        const unlockBuild = data.build_id || targetBuildId || previousBuild;
+        if (unlockBuild) {
+          await loadBuild(unlockBuild);
+        } else {
+          const amt = formatCreemAmount(data.amount, data.currency);
+          showCreemBanner(`Creem test payment verified · Order ${data.order_id} · ${amt}`, 'paid');
+        }
+        addMessage('response', `Creem payment verified (${data.order_id}, ${formatCreemAmount(data.amount, data.currency)}). Full dataset unlocked for download.`);
+        sessionStorage.removeItem('pending-creem-order');
+        if (window.location.search.includes('creem_order=')) {
+          window.history.replaceState({}, '', '/');
+        }
+        return true;
+      }
+      if (data.status === 'expired') {
+        showCreemBanner('That Creem test checkout expired before payment completed.', 'error');
+        sessionStorage.removeItem('pending-creem-order');
+        return false;
+      }
+    } catch (error) {
+      showCreemBanner(`Could not verify Creem order: ${error.message}`, 'error');
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return false;
+}
+
+async function startCreemCheckout(button) {
+  if (!previousBuild) {
+    showCreemBanner('Build a dataset first so Creem can unlock its full export.', 'error');
+    return;
+  }
+  const originalLabel = button.textContent;
+  creemBuildBtn.disabled = true;
+  paywallBtn.disabled = true;
+  button.textContent = 'Opening Creem…';
+  try {
+    const response = await fetch('/creem/checkout', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        build_id: previousBuild,
+        rows: accepted || Number(rowCount.value) || null,
+        units: 1,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.checkout_url) {
+      throw new Error(data.error || 'Could not start Creem test checkout.');
+    }
+    sessionStorage.setItem('pending-creem-order', JSON.stringify({token: data.token, build_id: previousBuild}));
+    const popup = window.open(data.checkout_url, '_blank', 'noopener');
+    if (!popup) {
+      window.location.assign(data.checkout_url);
+      return;
+    }
+    creemBuildBtn.disabled = false;
+    paywallBtn.disabled = false;
+    button.textContent = originalLabel;
+    await pollCreemOrder(data.token, previousBuild);
+  } catch (error) {
+    showCreemBanner(`Creem checkout error: ${error.message}`, 'error');
+    creemBuildBtn.disabled = false;
+    paywallBtn.disabled = false;
+    button.textContent = originalLabel;
+  }
+}
+
+creemBuildBtn.addEventListener('click', () => startCreemCheckout(creemBuildBtn));
+paywallBtn.addEventListener('click', () => startCreemCheckout(paywallBtn));
+
+async function loadBuild(buildId = null) {
+  const endpoint = buildId ? `/builds/${encodeURIComponent(buildId)}` : '/latest-build';
+  const response = await fetch(endpoint);
+  if (!response.ok) return null;
+  const latest = await response.json();
+  if (!latest) return null;
+  previousBuild = latest.id;
+  sessionStorage.setItem('dataset-conversation-build', latest.id);
+  accepted = latest.rows;
+  previewShown = (latest.preview || []).length;
+  lockedCount = latest.locked_rows || 0;
+  outputRows.replaceChildren();
+  for (const row of latest.preview || []) renderRow(row);
+  if (latest.unlocked) {
+    counts.textContent = `Unlocked export · ${latest.rows.toLocaleString()} validated rows${latest.rows > previewShown ? ` · Showing the first ${previewShown}` : ''}.`;
+  } else {
+    counts.textContent = `Free preview · Showing ${previewShown} of ${latest.rows.toLocaleString()} validated rows${lockedCount > 0 ? ` (${lockedCount.toLocaleString()} locked)` : ''}.`;
+  }
+  if (latest.enriched_rows) counts.textContent += ` · ${latest.enriched_rows} enriched with sourced fields`;
+  updatePaywallUI({
+    id: latest.id,
+    totalRows: latest.rows,
+    shownRows: previewShown,
+    lockedRows: lockedCount,
+    unlocked: Boolean(latest.unlocked),
+    receipt: latest.creem_receipt,
+    downloadFilename: latest.download_filename,
+  });
+  showUsage(latest);
+  renderModelPlan(latest.model_plan);
+  return latest;
+}
+
+async function initWorkspace() {
+  const params = new URLSearchParams(window.location.search);
+  const orderToken = params.get('creem_order');
+  const returnedBuildId = params.get('build_id');
+  if (returnedBuildId) {
+    previousBuild = returnedBuildId;
+    sessionStorage.setItem('dataset-conversation-build', returnedBuildId);
+  }
+
+  if (orderToken) {
+    const unlocked = await pollCreemOrder(orderToken, previousBuild, {maxAttempts: 10, intervalMs: 1500});
+    if (unlocked) return;
+  } else {
+    try {
+      const pending = JSON.parse(sessionStorage.getItem('pending-creem-order') || 'null');
+      if (pending?.token && (!previousBuild || pending.build_id === previousBuild)) {
+        const unlocked = await pollCreemOrder(pending.token, pending.build_id, {maxAttempts: 2, intervalMs: 1000});
+        if (unlocked) return;
+      }
+    } catch {}
+  }
+
+  await loadBuild(previousBuild).catch(() => {});
+}
+
+initWorkspace();
 
 function renderRow(row) {
   const article = element('article', null, 'dataset-row');
+  if (row.image && row.data && !row.question) {
+    article.classList.add('image-row');
+    const image = element('img', null, 'dataset-image');
+    image.alt = (row.labels || []).join(', ') || 'Dataset photo';
+    image.loading = 'lazy';
+    image.dataset.filename = row.image.split('/').pop();
+    const details = element('div');
+    if (row.labels?.length) details.append(element('h3', row.labels.join(' + ')));
+    const fields = element('dl', null, 'record-fields');
+    for (const [key, value] of Object.entries(row.data).slice(0, 14)) {
+      fields.append(element('dt', key));
+      const field = element('dd');
+      if (value === null || value === undefined) {
+        field.append(element('span', 'null (not stated in source)', 'null-val'));
+      } else if (Array.isArray(value)) {
+        const text = value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', ');
+        field.textContent = text.length > 360 ? `${text.slice(0, 360)}…` : text;
+      } else {
+        const text = typeof value === 'string' ? value : JSON.stringify(value);
+        field.textContent = text?.length > 360 ? `${text.slice(0, 360)}…` : text;
+      }
+      if (row.field_sources?.[key]) {
+        field.append(document.createTextNode(' '), sourceLink({
+          ...row.field_sources[key], title: row.field_sources[key].provider || 'Field source',
+        }));
+      }
+      fields.append(field);
+    }
+    details.append(fields);
+    const imgRef = row.image_reference || row.reference;
+    const citation = element('div', null, 'citation');
+    if (row.width && row.height && imgRef?.license) {
+      citation.append(element('span', `Photo: ${row.width} × ${row.height} px · ${imgRef.license}`));
+    }
+    if (imgRef?.url) {
+      citation.append(sourceLink({title: 'Open source photo', url: imgRef.url}));
+    }
+    details.append(citation);
+    article.append(image, details);
+    outputRows.append(article);
+    return;
+  }
   if (row.image) {
     article.classList.add('image-row');
     const image = element('img', null, 'dataset-image');
@@ -227,11 +497,16 @@ function renderRow(row) {
   }
   if (row.data && !row.question) {
     const fields = element('dl', null, 'record-fields');
-    for (const [key, value] of Object.entries(row.data).slice(0, 8)) {
+    for (const [key, value] of Object.entries(row.data).slice(0, 14)) {
       fields.append(element('dt', key));
       const field = element('dd');
-      if (key === 'image_url' && typeof value === 'string' && value.startsWith('https://')) {
+      if (value === null || value === undefined) {
+        field.append(element('span', 'null (not stated in source)', 'null-val'));
+      } else if (key === 'image_url' && typeof value === 'string' && value.startsWith('https://')) {
         field.append(sourceLink({url: value, title: 'Product image'}));
+      } else if (Array.isArray(value)) {
+        const text = value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', ');
+        field.textContent = text.length > 360 ? `${text.slice(0, 360)}…` : text;
       } else {
         const text = typeof value === 'string' ? value : JSON.stringify(value);
         field.textContent = text?.length > 360 ? `${text.slice(0, 360)}…` : text;
@@ -266,6 +541,23 @@ function renderRow(row) {
 
 function renderEvent(data) {
   switch (data.event) {
+    case 'orchestrator_step':
+      selectStage(data.rows > 0 ? 'validate' : 'search');
+      activity.textContent = `Claude orchestrating research (step ${data.turn}/${data.max_turns}, ${data.rows}/${data.target} rows verified)…`;
+      break;
+    case 'orchestrator_tools':
+      activity.textContent = `Claude running ${(data.tools || []).join(', ')}…`;
+      break;
+    case 'monitor_created':
+      activity.textContent = `Created live Keenable monitor: ${data.monitor?.name || 'active'}.`;
+      break;
+    case 'model_plan':
+      selectStage('search');
+      renderModelPlan(data.plan);
+      activity.textContent = data.plan?.needs_bridge_join
+        ? `Compiling 2 source tables and joining on ${data.plan.join_strategy?.bridge_field || 'shared key'}…`
+        : 'Compiling structured records for your model…';
+      break;
     case 'requirements':
       selectStage('search');
       activity.textContent = data.status === 'planning'
@@ -381,8 +673,18 @@ function renderEvent(data) {
     case 'row':
       selectStage('validate');
       activity.textContent = data.row.image ? 'Saving verified image files…' : 'Checking evidence and references…';
-      if (accepted < previewLimit) renderRow(data.row);
+      if (previewShown < previewLimit) {
+        renderRow(data.row);
+        previewShown += 1;
+      }
       accepted += 1;
+      updateCounts();
+      break;
+    case 'row_locked':
+      selectStage('validate');
+      activity.textContent = 'Validating additional rows (locked until Creem unlock)…';
+      accepted += 1;
+      lockedCount += 1;
       updateCounts();
       break;
     case 'row_rejected':
@@ -398,23 +700,44 @@ function renderEvent(data) {
       status.textContent = 'Complete';
       status.className = 'status complete';
       const {id, requested_rows: requested, rows, stop_reason: reason, budget_provider: provider,
-        estimated_api_costs_usd: costs} = data.manifest;
-      const reasons = {budget_reached: `${provider} budget reached`, sources_exhausted: 'Usable sources exhausted', provider_error: 'Provider paused the build', filter_applied: 'Follow-up filter applied', no_validated_progress: 'Stopped after three batches with no new verified records'};
-      activity.textContent = `${rows.toLocaleString()} of ${requested.toLocaleString()} rows exported · ${formatSpend(costs)}`;
+        estimated_api_costs_usd: costs, unlocked, locked_rows: lockedRows = 0} = data.manifest;
+      const reasons = {
+        budget_reached: `${provider} budget reached`,
+        sources_exhausted: 'Usable sources exhausted',
+        provider_error: 'Provider paused the build',
+        filter_applied: 'Follow-up filter applied',
+        no_validated_progress: 'Stopped after three batches with no new verified records',
+        partial_evidence: 'Unverified fields left null',
+      };
+      activity.textContent = `${rows.toLocaleString()} of ${requested.toLocaleString()} rows compiled · ${formatSpend(costs)}`;
       if (reasons[reason]) activity.textContent += ` · ${reasons[reason]}`;
-      if (rows > previewLimit) counts.textContent += ` · Showing the first ${previewLimit}`;
-      if (data.manifest.enriched_rows) counts.textContent += ` · ${data.manifest.enriched_rows} enriched with sourced fields`;
-      showDownloads(id, data.manifest.download_filename);
-      showUsage(data.manifest);
+      lockedCount = lockedRows;
       previousBuild = id;
       sessionStorage.setItem('dataset-conversation-build', id);
+      if (unlocked) {
+        counts.textContent = `Unlocked export · ${rows.toLocaleString()} validated rows${rows > previewShown ? ` · Showing the first ${previewShown}` : ''}.`;
+      } else {
+        counts.textContent = `Free preview · Showing ${previewShown} of ${rows.toLocaleString()} validated rows${lockedRows > 0 ? ` (${lockedRows.toLocaleString()} locked)` : ''}.`;
+      }
+      if (data.manifest.enriched_rows) counts.textContent += ` · ${data.manifest.enriched_rows} enriched with sourced fields`;
+      updatePaywallUI({
+        id,
+        totalRows: rows,
+        shownRows: previewShown,
+        lockedRows,
+        unlocked: Boolean(unlocked),
+        receipt: null,
+        downloadFilename: data.manifest.download_filename,
+      });
+      showUsage(data.manifest);
       const parts = [];
       if (data.manifest.imported_rows) parts.push(`${data.manifest.imported_rows} imported`);
       if (data.manifest.reused_rows) parts.push(`${data.manifest.reused_rows} reused`);
       if (data.manifest.generated_rows) parts.push(`${data.manifest.generated_rows} generated`);
       if (data.manifest.computed_rows) parts.push(`${data.manifest.computed_rows} counted from the page`);
       const join = data.manifest.atlas_snapshot?.join;
-      addMessage('response', `${join ? join + ' ' : ''}Exported ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.`);
+      const unlockNote = unlocked ? '' : ` Showing ${previewShown} free preview rows — unlock the full export via Creem ($5).`;
+      addMessage('response', `${join ? join + ' ' : ''}Compiled ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.${unlockNote}`);
       break;
     }
     case 'error':
@@ -446,9 +769,14 @@ form.addEventListener('submit', async (event) => {
   status.className = 'status running';
   sourceList.replaceChildren();
   outputRows.replaceChildren();
+  modelPlanBox.hidden = true;
   document.querySelector('#usage').hidden = true;
   downloads.hidden = true;
+  paywallCard.hidden = true;
+  creemBanner.hidden = true;
   accepted = 0;
+  previewShown = 0;
+  lockedCount = 0;
   rejected = 0;
   updateCounts();
   selectStage('search');

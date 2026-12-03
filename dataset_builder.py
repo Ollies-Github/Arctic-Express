@@ -8,6 +8,8 @@ import itertools
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -29,6 +31,8 @@ import dataset_catalog
 import image_datasets
 import caffeine_records
 import page_analysis
+import model_compiler
+import orchestrator
 import record_enrichment
 
 ROOT = Path(__file__).resolve().parent
@@ -92,14 +96,18 @@ class Spend:
     provider: str
     limit: Decimal
     spent: Decimal = Decimal(0)
+    lock: Lock = field(default_factory=Lock, repr=False)
 
     def check(self, cost: Decimal):
-        if self.spent + cost > self.limit:
-            raise BudgetLimit(self.provider)
+        with self.lock:
+            if self.spent + cost > self.limit:
+                raise BudgetLimit(self.provider)
 
     def charge(self, cost: Decimal):
-        self.check(cost)
-        self.spent += cost
+        with self.lock:
+            if self.spent + cost > self.limit:
+                raise BudgetLimit(self.provider)
+            self.spent += cost
 
 
 @dataclass
@@ -110,7 +118,6 @@ class KeenableSpend(Spend):
     allowance_usd: Decimal = Decimal(0)
     prepaid_usd: Decimal = Decimal(0)
     missing_receipts: int = 0
-    lock: Lock = field(default_factory=Lock, repr=False)
 
     def start_request(self, method, pages):
         with self.lock:
@@ -154,10 +161,11 @@ class ClaudeSpend(Spend):
     on_update: Callable = lambda: None
 
     def record(self, usage, cost):
-        self.calls += 1
-        for name in self.tokens:
-            self.tokens[name] += usage.get(name, 0)
-        self.spent += cost
+        with self.lock:
+            self.calls += 1
+            for name in self.tokens:
+                self.tokens[name] += usage.get(name, 0)
+            self.spent += cost
         self.on_update()
 
 
@@ -195,7 +203,14 @@ def credential(variable: str, filename: str) -> str:
     try:
         return (CONFIG / filename).read_text().strip()
     except FileNotFoundError:
-        return ""
+        pass
+    if variable == "KEENABLE_API_KEY":
+        cli_config = Path.home() / ".keenable" / "config.json"
+        try:
+            return str(json.loads(cli_config.read_text(encoding="utf-8")).get("api_key", "")).strip()
+        except (OSError, ValueError):
+            pass
+    return ""
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -692,6 +707,37 @@ def model_json(system: str, user_text: str | list, schema: dict, max_tokens: int
         raise BuildError("Claude returned no usable dataset rows.") from error
 
 
+def model_tools(system: str, messages: list, tools: list, max_tokens: int, key: str, spend: ClaudeSpend) -> dict:
+    """Call Anthropic Messages API with tool definitions for autonomous orchestration."""
+    input_rate, output_rate = MODEL_PRICES[MODEL]
+    approx_bytes = (
+        len(system.encode())
+        + len(json.dumps(tools).encode())
+        + len(json.dumps(messages, ensure_ascii=False).encode())
+    )
+    est_input_tokens = approx_bytes // 3 + 500
+    spend.check((input_rate * est_input_tokens + output_rate * max_tokens) / 1_000_000)
+    thinking = {"thinking": {"type": "disabled"}} if MODEL == "claude-haiku-5-5" else {}
+    response = api(
+        "https://api.anthropic.com/v1/messages",
+        "Claude",
+        headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+        payload={
+            "model": MODEL,
+            "max_tokens": max_tokens,
+            **thinking,
+            "system": system,
+            "tools": tools,
+            "messages": messages,
+        },
+        timeout=120,
+    )
+    usage = response.get("usage", {})
+    cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
+    spend.record(usage, cost)
+    return response
+
+
 def select_existing(brief: str, candidates: list[dict], key: str, spend: Spend, columns=None, required_fields=()):
     views = []
     for index, row in enumerate(candidates):
@@ -821,6 +867,8 @@ def generate(brief: str, count: int, years: list[int], evidence: dict, key: str,
         "Keep field names and units consistent across rows. Use numeric fields for quoted measurements, "
         "Use the supplied required field names when the evidence supports them. "
         "and retain serving sizes, editions or other variant information necessary to interpret them. "
+        "When required_fields are provided, use those EXACT field names in fields[] whenever supported by the passage. "
+        "If a field is not supported by the passage, omit that field rather than guessing. "
         "Use only facts directly supported by supplied passages. Use one distinct record per entity and variant. "
         "Each observation must cite one supplied evidence_id and quote 3–20 consecutive words verbatim from that passage. "
         "For a comparison include one observation for each requested year, with evidence from that year. "
@@ -840,9 +888,13 @@ def generate(brief: str, count: int, years: list[int], evidence: dict, key: str,
         )
     elif count > BATCH_ROWS:
         system += " Use at most one row per evidence ID. Keep the field values concise."
+    planned = [
+        {"name": f["name"], "kind": f["kind"], "description": f["description"]}
+        for f in (required_fields or [])
+    ]
     user_text = json.dumps({
         "brief": brief, "max_rows": count, "comparison_years": years,
-        "remaining_labels": remaining_labels, "required_fields": required_fields, "sources": passages,
+        "required_fields": planned, "remaining_labels": remaining_labels, "sources": passages,
     }, ensure_ascii=False)
     result, usage = model_json(system, user_text, POST_SCHEMA if remaining_labels is not None else RECORD_SCHEMA,
                                min(400 + count * 380, 12_500), key, spend)
@@ -939,7 +991,8 @@ def validate(candidates: list, evidence: dict, years: list[int], count: int, emi
                 continue
             facts = {}
             for field in item["fields"]:
-                name = field["name"].strip()[:80]
+                raw_name = field["name"].strip()[:80]
+                name = record_enrichment.name_key(raw_name) or raw_name
                 value = field["value"]
                 if name and value is not None and value != "" and name != "entity":
                     if type(value) in (int, float):
@@ -1255,8 +1308,549 @@ def build_images(brief, message, count, key, keenable_spend, claude_spend, emit,
     return manifest
 
 
+def build_for_model(brief, message, count, key, keenable_spend, claude_spend, emit, started, years=()):
+    """General model-first pipeline: decompose model brief -> extract sub-tables -> bridge-join -> export."""
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:12]
+    OUTPUTS.mkdir(exist_ok=True)
+    stop_reason = "sources_exhausted"
+    budget_provider = None
+
+    def receipt():
+        return {
+            "keenable_usage": keenable_spend.receipt(),
+            "claude_calls": claude_spend.calls,
+            "claude_usage": claude_spend.tokens.copy(),
+            "estimated_api_costs_usd": {
+                "keenable": str(keenable_spend.spent),
+                "claude": str(claude_spend.spent),
+            },
+        }
+
+    def ask(system, payload, schema, max_tokens):
+        result, _ = model_json(system, json.dumps(payload, ensure_ascii=False), schema, max_tokens, key, claude_spend)
+        return result
+
+    def ask_vision(system, content, schema, max_tokens):
+        result, _ = model_json(system, content, schema, max_tokens, key, claude_spend)
+        return result
+
+    def read_image_api(url):
+        try:
+            return json.loads(request(url, timeout=12))
+        except (HTTPError, URLError, TimeoutError, ValueError, BuildError):
+            return None
+
+    def read_image_bytes(url):
+        try:
+            return request(url, timeout=9, limit=2_400_000, publisher_redirects=True)
+        except (HTTPError, URLError, TimeoutError, BuildError):
+            return b""
+
+    def search_fn(query, *, objective="", cap=10, year=None):
+        emit("search", query=query)
+        using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
+        if using_key:
+            keenable_spend.charge(SEARCH_PRICE)
+        payload = {"query": query, "max_results": cap, "disable_cards": True}
+        if using_key and objective:
+            payload["objective"] = objective
+        if year:
+            payload.update(published_after=f"{year}-01-01", published_before=f"{year}-12-31")
+        try:
+            response = keenable("search", payload, keenable_spend)
+        except BuildError as error:
+            emit("source_warning", message=str(error))
+            return []
+        hits = []
+        for item in response.get("results", []):
+            url = canonical_url(item.get("url", ""))
+            if url:
+                hits.append({"url": url, "title": item.get("title") or url, "snippet": item.get("snippet") or ""})
+        emit("search_complete", matches=len(response.get("results", [])), selected=len(hits))
+        return hits
+
+    def fetch_fn(urls, *, max_chars=22000):
+        using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
+        batch_size = AUTHENTICATED_FETCH_BATCH if using_key else PUBLIC_FETCH_BATCH
+        pages = []
+        for start in range(0, len(urls), batch_size):
+            batch = urls[start:start + batch_size]
+            if using_key:
+                keenable_spend.charge(FETCH_PRICE * len(batch))
+            emit("fetch", count=len(batch))
+            try:
+                retrieved = keenable(
+                    "fetch",
+                    {"urls": batch, "content": {"max_chars": max_chars}},
+                    keenable_spend,
+                ).get("results", [])
+            except BuildError as error:
+                emit("source_warning", message=str(error))
+                continue
+            available = sum(bool(item.get("content")) for item in retrieved)
+            emit("fetch_complete", available=available, count=len(batch))
+            pages.extend(item for item in retrieved if item.get("url") and item.get("content"))
+        return pages
+
+    emit("requirements", status="planning")
+    plan = model_compiler.plan_model_dataset(brief, ask)
+    emit("model_plan", plan=plan)
+    all_fields = [f["name"] for t in plan["tables"] for f in t["fields"]]
+    emit("requirements", status="planned", fields=list(dict.fromkeys(all_fields)))
+
+    saved_sources = []
+    primary_rows = []
+    secondary_rows = []
+    compiled_rows = []
+    target_year = years[0] if len(years) == 1 else None
+    bridge_field = plan.get("join_strategy", {}).get("bridge_field", "")
+    wants_photos = bool(plan.get("include_images"))
+    image_subject = plan.get("image_subject") or ""
+    has_bundled_images = False
+
+    with tempfile.TemporaryDirectory(dir=OUTPUTS) as staging:
+        directory = Path(staging) / run_id
+        directory.mkdir()
+        assets_dir = directory / "images"
+        if wants_photos:
+            assets_dir.mkdir()
+        with (directory / "dataset.jsonl").open("w", encoding="utf-8") as export:
+            try:
+                extract_target = max(count + 4, int(count * 1.7)) if wants_photos else count
+                if plan["tables"]:
+                    primary_rows, p_sources = model_compiler.extract_table_rows(
+                        plan["tables"][0],
+                        brief=brief,
+                        target_count=extract_target,
+                        bridge_field=bridge_field,
+                        search_fn=search_fn,
+                        fetch_fn=fetch_fn,
+                        ask=ask,
+                        emit=emit,
+                        year=target_year,
+                    )
+                    saved_sources.extend(p_sources)
+                if plan.get("needs_bridge_join") and len(plan["tables"]) > 1:
+                    secondary_rows, s_sources = model_compiler.extract_table_rows(
+                        plan["tables"][1],
+                        brief=brief,
+                        target_count=extract_target,
+                        bridge_field=bridge_field,
+                        search_fn=search_fn,
+                        fetch_fn=fetch_fn,
+                        ask=ask,
+                        emit=emit,
+                        year=target_year,
+                    )
+                    saved_sources.extend(s_sources)
+
+                candidate_rows = model_compiler.compile_joined_rows(
+                    plan, primary_rows, secondary_rows, extract_target
+                )
+                if wants_photos and candidate_rows:
+                    entity_field = plan["tables"][0]["entity_field"] if plan["tables"] else "entity"
+                    used_hashes = set()
+                    for cand in candidate_rows:
+                        if len(compiled_rows) >= count:
+                            break
+                        data_dict = cand.get("data") or {}
+                        visual_name = (
+                            data_dict.get("scientific_name")
+                            or data_dict.get("species_name")
+                            or data_dict.get("species")
+                            or data_dict.get(entity_field)
+                            or next((str(v) for v in data_dict.values() if isinstance(v, str) and v.strip()), "")
+                        )
+                        emit("image_search", labels=[str(visual_name)], requested=count)
+                        photo = model_compiler.find_entity_photo(
+                            str(visual_name),
+                            image_subject,
+                            brief,
+                            load_api=read_image_api,
+                            download_bytes=read_image_bytes,
+                            ask_vision=ask_vision,
+                            used_hashes=used_hashes,
+                        )
+                        if not photo:
+                            continue
+                        meta, payload, ext = photo
+                        row_num = len(compiled_rows) + 1
+                        row_id = f"row-{row_num:04d}"
+                        filename = f"{row_id}.{ext}"
+                        (assets_dir / filename).write_bytes(payload)
+                        row = {
+                            **cand,
+                            "id": row_id,
+                            "image": f"images/{filename}",
+                            "labels": [str(data_dict.get(entity_field) or visual_name)],
+                            **meta,
+                        }
+                        compiled_rows.append(row)
+                        has_bundled_images = True
+                        export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                        emit("row", row=row)
+                    export.flush()
+                else:
+                    compiled_rows = candidate_rows[:count]
+                    for row in compiled_rows:
+                        export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                        emit("row", row=row)
+                    export.flush()
+                if len(compiled_rows) >= count:
+                    stop_reason = "target_reached"
+            except BudgetLimit as error:
+                emit("usage", **receipt())
+                if not compiled_rows:
+                    raise
+                stop_reason = "budget_reached"
+                budget_provider = error.provider
+            except BuildError as error:
+                emit("usage", **receipt())
+                if not compiled_rows:
+                    raise
+                stop_reason = "provider_error"
+                emit("source_warning", message=str(error))
+
+        if not compiled_rows:
+            emit("usage", **receipt())
+            raise BuildError(
+                f"Could not extract enough verified quantitative rows across the planned tables "
+                f"(primary={len(primary_rows)}, secondary={len(secondary_rows)}). Try adjusting the brief or budget."
+            )
+
+        manifest = {
+            "id": run_id,
+            "brief": brief,
+            "message": message,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "model": MODEL,
+            "years": list(years),
+            "requested_rows": count,
+            "rows": len(compiled_rows),
+            "rejected_rows": 0,
+            **receipt(),
+            "sources": saved_sources,
+            "stop_reason": stop_reason,
+            "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
+            "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),
+            "api_budgets_usd": {"keenable": str(keenable_spend.limit), "claude": str(claude_spend.limit)},
+            "budget_provider": budget_provider,
+            "row_type": "multimodal_records" if has_bundled_images else (
+                "model_compiled_joined" if plan.get("needs_bridge_join") and secondary_rows else "model_compiled"
+            ),
+            **({"download_filename": "dataset.zip"} if has_bundled_images else {}),
+            "imported_rows": 0,
+            "reused_rows": 0,
+            "generated_rows": len(compiled_rows),
+            "enriched_rows": len(compiled_rows) if (plan.get("needs_bridge_join") and secondary_rows) else 0,
+            "previous_build_id": None,
+            "duration_seconds": round(time.monotonic() - started, 2),
+            "model_plan": {
+                **plan,
+                "primary_extracted": len(primary_rows),
+                "secondary_extracted": len(secondary_rows),
+                "compiled_rows": len(compiled_rows),
+            },
+            "date_basis": "publication_year" if years else "current",
+        }
+        (directory / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        if has_bundled_images:
+            with zipfile.ZipFile(directory / "dataset.zip", "w") as archive:
+                for path in (directory / "dataset.jsonl", directory / "manifest.json", *sorted(assets_dir.iterdir())):
+                    archive.write(path, path.relative_to(directory))
+        directory.rename(OUTPUTS / run_id)
+    return manifest
+
+
+def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous=None):
+    """Autonomous Claude-orchestrated dataset builder: Claude decides searches, joins, photos, and monitors."""
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:12]
+    OUTPUTS.mkdir(exist_ok=True)
+    stop_reason = "sources_exhausted"
+    budget_provider = None
+
+    def receipt():
+        return {
+            "keenable_usage": keenable_spend.receipt(),
+            "claude_calls": claude_spend.calls,
+            "claude_usage": claude_spend.tokens.copy(),
+            "estimated_api_costs_usd": {
+                "keenable": str(keenable_spend.spent),
+                "claude": str(claude_spend.spent),
+            },
+        }
+
+    def call_claude_tools(system, messages, tools):
+        return model_tools(system, messages, tools, 4096, key, claude_spend)
+
+    def ask_vision(system, content, schema, max_tokens):
+        result, _ = model_json(system, content, schema, max_tokens, key, claude_spend)
+        return result
+
+    def read_image_api(url):
+        try:
+            return json.loads(request(url, timeout=12))
+        except (HTTPError, URLError, TimeoutError, ValueError, BuildError):
+            return None
+
+    def read_image_bytes(url):
+        try:
+            return request(url, timeout=9, limit=2_400_000, publisher_redirects=True)
+        except (HTTPError, URLError, TimeoutError, BuildError):
+            return b""
+
+    def keenable_search_fn(query, *, objective="", cap=10, site=None, query_time=None, acquired_after=None):
+        emit("search", query=query)
+        using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
+        if using_key:
+            keenable_spend.charge(SEARCH_PRICE)
+        payload = {"query": query, "max_results": cap, "disable_cards": True}
+        if using_key and objective:
+            payload["objective"] = objective
+        if site:
+            payload["site"] = site
+        if query_time:
+            payload["query_time"] = query_time
+        if acquired_after:
+            payload["acquired_after"] = acquired_after
+        try:
+            response = keenable("search", payload, keenable_spend)
+        except BuildError as error:
+            emit("source_warning", message=str(error))
+            return []
+        hits = []
+        for item in response.get("results", []):
+            url = canonical_url(item.get("url", ""))
+            if url:
+                entry = {"url": url, "title": item.get("title") or url, "snippet": item.get("snippet") or ""}
+                if item.get("published_at"):
+                    entry["published_at"] = item["published_at"]
+                hits.append(entry)
+        emit("search_complete", matches=len(response.get("results", [])), selected=len(hits))
+        return hits
+
+    def keenable_fetch_fn(urls, *, max_chars=22000):
+        using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
+        batch_size = AUTHENTICATED_FETCH_BATCH if using_key else PUBLIC_FETCH_BATCH
+        pages = []
+        for start in range(0, len(urls), batch_size):
+            batch = urls[start:start + batch_size]
+            if using_key:
+                keenable_spend.charge(FETCH_PRICE * len(batch))
+            emit("fetch", count=len(batch))
+            payload = {"urls": batch, "content": {"max_chars": max_chars}}
+            try:
+                retrieved = keenable("fetch", payload, keenable_spend).get("results", [])
+            except BuildError as error:
+                emit("source_warning", message=str(error))
+                continue
+            available = sum(bool(item.get("content")) for item in retrieved)
+            emit("fetch_complete", available=available, count=len(batch))
+            pages.extend(item for item in retrieved if item.get("url") and item.get("content"))
+        return pages
+
+    def create_monitor_fn(*, name, query, every="1d"):
+        cli = shutil.which("keenable") or str(Path.home() / ".cargo" / "bin" / "keenable")
+        if not Path(cli).is_file():
+            return {"error": "keenable CLI not installed on server"}
+        cmd = [cli, "monitors", "create", query, "--name", name[:80], "--every", every, "--json"]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False)
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"error": str(error)}
+        if proc.returncode != 0:
+            return {"error": (proc.stderr or proc.stdout or "Monitor creation failed")[:240]}
+        try:
+            parsed = json.loads(proc.stdout)
+        except ValueError:
+            parsed = {"raw": proc.stdout[:240]}
+        mon_summary = {
+            "id": parsed.get("id") or parsed.get("monitor_id"),
+            "name": parsed.get("name") or name,
+            "query": query,
+            "every": every,
+            "status": parsed.get("status") or "active",
+        }
+        emit("monitor_created", monitor=mon_summary)
+        return mon_summary
+
+    all_rows = []
+    reused_count = 0
+    prior_sources = []
+    prior_plan = None
+    existing_labels = []
+    has_images = False
+    orch_state = {
+        "plan": None,
+        "rows": [],
+        "rejected": 0,
+        "summary": "",
+        "has_images": False,
+        "monitors": [],
+        "sources": [],
+        "turns": 0,
+    }
+
+    with tempfile.TemporaryDirectory(dir=OUTPUTS) as staging:
+        directory = Path(staging) / run_id
+        directory.mkdir()
+        assets_dir = directory / "images"
+        assets_dir.mkdir()
+
+        def save_photo_fn(row_id: str, payload: bytes, ext: str) -> str:
+            nonlocal has_images
+            filename = f"{row_id}.{ext}"
+            (assets_dir / filename).write_bytes(payload)
+            has_images = True
+            return f"images/{filename}"
+
+        with (directory / "dataset.jsonl").open("w", encoding="utf-8") as export:
+            if previous is not None:
+                prior_manifest = json.loads((previous / "manifest.json").read_text(encoding="utf-8"))
+                prior_sources = list(prior_manifest.get("sources") or [])
+                prior_plan = prior_manifest.get("model_plan")
+                if prior_plan:
+                    emit("model_plan", plan=prior_plan)
+                for old_row in reusable_rows(previous):
+                    if len(all_rows) >= count:
+                        break
+                    row_copy = dict(old_row)
+                    new_id = f"row-{len(all_rows) + 1:04d}"
+                    row_copy["id"] = new_id
+                    if row_copy.get("image"):
+                        old_img = previous / row_copy["image"]
+                        if old_img.is_file():
+                            ext = old_img.suffix.lstrip(".") or "jpg"
+                            new_rel = save_photo_fn(new_id, old_img.read_bytes(), ext)
+                            row_copy["image"] = new_rel
+                    all_rows.append(row_copy)
+                    reused_count += 1
+                    lbl = (row_copy.get("labels") or [None])[0]
+                    if not lbl and isinstance(row_copy.get("data"), dict):
+                        lbl = next((str(v) for v in row_copy["data"].values() if isinstance(v, str) and v.strip()), None)
+                    if lbl:
+                        existing_labels.append(str(lbl))
+                    export.write(json.dumps(row_copy, ensure_ascii=False) + "\n")
+                    emit("row", row=row_copy)
+                export.flush()
+
+            remaining_needed = count - len(all_rows)
+            if remaining_needed > 0:
+                emit("requirements", status="planning")
+
+                def on_row_committed(row):
+                    all_rows.append(row)
+                    export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    export.flush()
+                    emit("row", row=row)
+
+                try:
+                    orch_state = orchestrator.run_orchestrator(
+                        brief=brief,
+                        target_rows=remaining_needed,
+                        call_claude_tools=call_claude_tools,
+                        keenable_search_fn=keenable_search_fn,
+                        keenable_fetch_fn=keenable_fetch_fn,
+                        read_image_api=read_image_api,
+                        read_image_bytes=read_image_bytes,
+                        ask_vision=ask_vision,
+                        create_monitor_fn=create_monitor_fn,
+                        emit=emit,
+                        save_photo_fn=save_photo_fn,
+                        on_row_committed=on_row_committed,
+                        row_id_offset=reused_count,
+                        existing_labels=existing_labels,
+                    )
+                    if orch_state.get("has_images"):
+                        has_images = True
+                    if len(all_rows) >= count:
+                        stop_reason = "target_reached"
+                except BudgetLimit as error:
+                    emit("usage", **receipt())
+                    if not all_rows:
+                        raise
+                    stop_reason = "budget_reached"
+                    budget_provider = error.provider
+                except BuildError as error:
+                    emit("usage", **receipt())
+                    if not all_rows:
+                        raise
+                    stop_reason = "provider_error"
+                    emit("source_warning", message=str(error))
+            else:
+                stop_reason = "target_reached"
+
+        if not all_rows:
+            emit("usage", **receipt())
+            raise BuildError("Claude could not verify any source-grounded rows for this brief. Try refining the request or increasing the budget.")
+
+        merged_sources = []
+        seen_src_urls = set()
+        for src in (*prior_sources, *(orch_state.get("sources") or [])):
+            url = src.get("url")
+            if url and url not in seen_src_urls:
+                seen_src_urls.add(url)
+                merged_sources.append(src)
+
+        multi_source_rows = sum(
+            1 for r in all_rows
+            if len({fs.get("url") for fs in (r.get("field_sources") or {}).values() if isinstance(fs, dict) and fs.get("url")}) > 1
+        )
+        has_structured_data = any(isinstance(r.get("data"), dict) and r["data"] for r in all_rows)
+        row_type = (
+            "multimodal_records" if (has_images and has_structured_data)
+            else ("image" if has_images else "orchestrated_records")
+        )
+        plan_obj = orch_state.get("plan") or prior_plan
+        manifest = {
+            "id": run_id,
+            "brief": brief,
+            "message": message,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "model": MODEL,
+            "years": [],
+            "requested_rows": count,
+            "rows": len(all_rows),
+            "rejected_rows": orch_state.get("rejected", 0),
+            **receipt(),
+            "sources": merged_sources,
+            "stop_reason": stop_reason,
+            "estimated_api_cost_usd": str(keenable_spend.spent + claude_spend.spent),
+            "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),
+            "api_budgets_usd": {"keenable": str(keenable_spend.limit), "claude": str(claude_spend.limit)},
+            "budget_provider": budget_provider,
+            "row_type": row_type,
+            **({"download_filename": "dataset.zip"} if has_images else {}),
+            "imported_rows": 0,
+            "reused_rows": reused_count,
+            "generated_rows": len(all_rows) - reused_count,
+            "enriched_rows": multi_source_rows,
+            "previous_build_id": previous.name if previous else None,
+            "duration_seconds": round(time.monotonic() - started, 2),
+            "model_plan": plan_obj,
+            "orchestrator_turns": orch_state.get("turns", 0),
+            "orchestrator_summary": orch_state.get("summary") or "",
+            "monitors": orch_state.get("monitors") or [],
+            "date_basis": "current",
+        }
+        (directory / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        if has_images:
+            with zipfile.ZipFile(directory / "dataset.zip", "w") as archive:
+                for path in (directory / "dataset.jsonl", directory / "manifest.json", *sorted(assets_dir.iterdir())):
+                    archive.write(path, path.relative_to(directory))
+        else:
+            assets_dir.rmdir()
+        directory.rename(OUTPUTS / run_id)
+    return manifest
+
+
 def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, *,
-          keenable_budget=None, claude_budget=None, previous_build_id=None, source_urls=()) -> dict:
+          keenable_budget=None, claude_budget=None, previous_build_id=None, source_urls=(),
+          use_orchestrator: bool = True) -> dict:
     started = time.monotonic()
     brief = brief.strip()
     minimum = 4 if previous_build_id else 8
@@ -1300,8 +1894,15 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         key = credential("ANTHROPIC_API_KEY", "anthropic-key")
         if not key:
             raise BuildError("Set ANTHROPIC_API_KEY on the server to enable generation.")
-    if not recipe and image_datasets.wants_images(brief):
-        return build_images(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous)
+    supplied_pages = provided_pages(brief, source_urls)
+    if (
+        use_orchestrator
+        and not recipe
+        and not (filter_only and previous)
+        and not dataset_catalog.dataset_ids(brief)
+        and not supplied_pages
+    ):
+        return build_orchestrated(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous)
     years = detect_years(brief)
     posts = is_tweet_prompt(brief)
     if years and (years[0] < 1990 or years[-1] > datetime.now(timezone.utc).year):
@@ -1323,6 +1924,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
     page_statistics = None
     requirements = None
     field_gaps = {}
+    partial_candidates = []
     enrichment_matches = 0
     native_reviewed = False
     strict_import_filter = bool(re.search(r"\b(?:only|exclude|omit|without)\b", brief, re.I))
@@ -1370,6 +1972,9 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                 for field in missing:
                     name = field["name"]
                     field_gaps[name] = field_gaps.get(name, 0) + 1
+                if isinstance(row.get("data"), dict) and len(row["data"]) > 0:
+                    supported = len(requirements["required_fields"]) - len(missing)
+                    partial_candidates.append((supported, len(row["data"]), row))
                 continue
             complete.append(row)
         if len(complete) != len(rows):
@@ -1606,8 +2211,10 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                     while True:
                         emit("generate", model=MODEL, passages=len(evidence), requested=batch_size)
                         try:
-                            generated = generate(brief, batch_size, years, evidence, key, claude_spend,
-                                                 remaining_labels, requirements["required_fields"])
+                            generated = generate(
+                                brief, batch_size, years, evidence, key, claude_spend,
+                                remaining_labels, required_fields=requirements["required_fields"],
+                            )
                             break
                         except OutputLimit:
                             biggest_generation_batch = max(biggest_generation_batch, batch_size)
@@ -1646,6 +2253,12 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                                              seen=seen, offset=accepted, remaining_labels=remaining_labels,
                                              unique_evidence=unique_evidence)
                     if requirements["required_fields"] and not years:
+                        entity_fields = [f["name"] for f in requirements["required_fields"]
+                                         if f["kind"] == "text" and re.search(r"(?:name|product|drink|company|entity|title|item|brand)", f["name"], re.I)]
+                        for row in rows:
+                            data = row.get("data")
+                            if isinstance(data, dict) and data.get("entity") and entity_fields:
+                                data.setdefault(entity_fields[0], data["entity"])
                         enricher.enrich(rows, targeted=min(3, len(rows)))
                     coverage_count = len(rows)
                     rows = accept_complete(rows)
@@ -1679,10 +2292,43 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                 budget_provider = error.provider
             except BuildError as error:
                 emit("usage", **receipt())
-                if not accepted:
+                if not accepted and not partial_candidates:
                     raise
                 stop_reason = "provider_error"
                 emit("source_warning", message=str(error))
+
+            # Null-over-hallucination fallback: if strict 100%-complete rows didn't exist in sparse web sources,
+            # export verified, quote-grounded partial rows with explicit null for unverified fields.
+            if not accepted and partial_candidates and requirements and requirements.get("required_fields"):
+                ranked = sorted(partial_candidates, key=lambda item: (item[0], item[1]), reverse=True)
+                seen_partial = set()
+                for supported, _, candidate in ranked:
+                    if accepted >= count:
+                        break
+                    sig = row_signature(candidate)
+                    if sig in seen_partial:
+                        continue
+                    seen_partial.add(sig)
+                    row = {k: v for k, v in candidate.items() if k != "_matching_context"}
+                    data = dict(row.get("data") or {})
+                    for field in requirements["required_fields"]:
+                        if not record_enrichment.field_is_supported(row, field):
+                            data.setdefault(field["name"], None)
+                    row["data"] = data
+                    accepted += 1
+                    row["id"] = f"row-{accepted:04d}"
+                    enrichment_matches += bool(row.get("field_sources"))
+                    reference = row.get("reference")
+                    if reference:
+                        saved_sources[(reference["url"], reference.get("split"))] = {
+                            k: v for k, v in reference.items() if k != "row_index"
+                        }
+                    export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    emit("row", row=row)
+                export.flush()
+                if accepted:
+                    stop_reason = "partial_evidence"
+                    emit("source_warning", message=f"Exported {accepted} source-grounded records with null for fields absent from public sources.")
         if not accepted:
             emit("usage", **receipt())
             if stop_reason == "budget_reached":
