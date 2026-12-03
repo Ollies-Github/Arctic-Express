@@ -17,10 +17,10 @@ if a key is absent.
 python3 app.py
 ```
 
-Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row and
-provider limits. The workspace follows the build from Plan to Build to Dataset
-on one page. The build map adds stages as they run. Select a node to filter
-the tool activity beneath it. The Dataset section shows the preview, export controls, distinct
+Open [Derive](http://127.0.0.1:8765), enter a dataset brief, and set the row limit.
+The workspace progresses through separate Plan, Build, and Dataset views. The
+build map adds stages as they run. Select a node to filter the activity beneath
+it. Dataset shows the preview, export controls, distinct
 source URLs seen, and nonblank lines parsed from unstructured source text.
 Repeated reads of the same text from a source count once. Structured rows and
 images contribute to source coverage only.
@@ -30,6 +30,7 @@ directory in `outputs/`. The row target can be up to 100,000. Large builds
 search and generate in batches, write rows to disk as they pass validation,
 and show the first 30 in the browser. Results can be smaller if evidence
 runs out or either estimated API budget is reached.
+Fields that are null in every record are removed before export.
 
 An image brief produces a `dataset.zip` with the actual photos in `images/`,
 alongside JSONL labels and a manifest. The worker combines reusable photographs
@@ -42,6 +43,11 @@ USD test product using `CREEM_TEST_API_KEY` and `CREEM_TEST_PRODUCT_ID`. The sub
 starts at $1.00, adds $0.10 per 10,000 recorded Claude input and output tokens
 and $0.25 per MiB of the downloadable file, then rounds up to the nearest cent.
 Creem calculates tax at checkout.
+
+The Dataset view also offers a monthly test subscription with a price derived
+from the export quote. Creem handles checkout and confirmation in its sandbox.
+The subscription is a billing preview. Automatic refresh is reserved for a
+future release.
 
 ## Dataset Shop
 
@@ -104,9 +110,9 @@ content when more evidence is needed.
 GDAL comparisons use tagged publisher releases. Other dated comparisons use
 sources published in the requested years. The manifest records the date basis.
 
-The default model is Haiku 5.5 with adaptive thinking disabled. The browser
-defaults to five requested rows, a $0.90 Keenable budget, and a $0.10 Claude
-budget. Use `--keenable-budget` and `--claude-budget` for CLI builds. The worker
+The default model is Haiku 5.5 with adaptive thinking disabled. Each web build
+has separate estimated caps of $10 for Keenable and $1 for Claude. Use
+`--keenable-budget` and `--claude-budget` to lower those limits in CLI builds. The worker
 checks the provider’s remaining estimated budget before each call. Estimates
 use the standard Keenable search and fetch prices and the Claude token rates
 defined in the worker. They can differ from provider billing.
@@ -121,13 +127,11 @@ They work with both budgets set to zero. The exported manifest describes the
 join and links to the source files. For the fMRI example, ask “only faces”
 or “make it 10 rows” in the same conversation. Each row represents a volume
 window and the events that overlap it. The scan acquisition date is unknown.
-The budget panel shows estimated provider spend and Claude response/token
-counts. Responses with unusable output still consume tokens and count.
+Provider usage reports the estimated spend. The manifest retains token usage.
 You can phrase a snapshot join in either source order, for example “Can you
 combine Haxby fMRI volumes and stimulus events?” After a build, ask “What
-did it cost?” or “How many tokens did it use?” The chat reads that export's
-saved receipt locally. Reloading the tab restores the same conversation's
-preview even when a different tab has produced a newer export.
+did it cost?” to see the saved usage. Library reopens earlier conversations and
+datasets.
 
 Keenable receipts count outgoing search and fetch calls and the number of URLs
 requested. The build budget uses a standard-price estimate. For authenticated

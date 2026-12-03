@@ -18,6 +18,37 @@ import creem_billing
 
 
 class CreemBillingTests(unittest.TestCase):
+    def test_recurring_sandbox_checkout_does_not_unlock_export(self):
+        build_id = "20261203-abcdef123456"
+        amount = 127
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(creem_billing, "OUTPUTS", Path(tmp)),
+            patch.object(creem_billing, "ORDERS_FILE", Path(tmp) / "orders.json"),
+            patch.object(creem_billing, "api_base", return_value=creem_billing.DEFAULT_API_BASE),
+            patch.object(creem_billing, "api_key", return_value="fixture"),
+            patch.object(creem_billing, "quote_for_build", return_value={"amount": amount, "currency": "USD"}),
+            patch.object(creem_billing, "_request_json", side_effect=[
+                {"id": "prod_plan", "currency": "USD", "price": amount,
+                 "billing_type": "recurring", "billing_period": "every-month"},
+                {"id": "ch_plan", "checkout_url": "https://creem.io/test/checkout/prod_plan/ch_plan"},
+                {"id": "ch_plan", "status": "completed", "subscription": {"id": "sub_plan"},
+                 "order": {"id": "ord_plan", "status": "paid", "amount": amount,
+                           "product": "prod_plan", "currency": "USD"}},
+            ]) as provider,
+        ):
+            (Path(tmp) / build_id).mkdir()
+            checkout = creem_billing.create_subscription_checkout(base_url="http://localhost:8765", build_id=build_id)
+            payload = provider.call_args.kwargs["payload"]
+            self.assertNotIn("custom_price", payload)
+            self.assertIn("kind=subscription", payload["success_url"])
+            self.assertIsNone(creem_billing.sync_pending_build_order(build_id))
+            verified = creem_billing.verify_order(checkout["token"])
+            self.assertEqual(verified["subscription_id"], "sub_plan")
+            self.assertTrue(verified["paid"])
+            self.assertEqual(creem_billing.get_test_subscription(build_id)["id"], "sub_plan")
+            self.assertFalse(creem_billing.is_build_paid(build_id))
+
     def test_checkout_verify_and_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

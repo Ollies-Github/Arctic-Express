@@ -51,7 +51,7 @@ def workflow_step(event, info):
         if info.get("query_time"):
             query = f"{query} (as of {info['query_time']})"
         objective = info.get("objective")
-        children = [step("discover", "What Claude is looking for", objective)] if objective else None
+        children = [step("discover", "Search goal", objective)] if objective else None
         return step("discover", "Search with Keenable", query, state="active", children=children)
     if event == "search_complete":
         return step("discover", "Shortlist source pages", f"{info['selected']} selected from {info['matches']} results.")
@@ -104,6 +104,10 @@ def workflow_step(event, info):
                     f"{info['accepted']:,} accepted in this batch. {info['total']:,} saved in total.")
     if event == "monitor_created":
         return step("discover", "Register a Keenable source monitor")
+    if event == "export_pruned":
+        fields = info["fields"]
+        return step("export", "Omit fields with no values",
+                    ", ".join(fields[:8]) + (f" and {len(fields) - 8} more" if len(fields) > 8 else ""))
     if event == "enrichment_evidence":
         return step("read", "Read evidence for missing fields", f"{info['count']} records from {info['provider']}.")
     if event == "enrichment_review":

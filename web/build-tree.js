@@ -105,8 +105,9 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
     if (!topology) return;
     const colors = getComputedStyle(container);
     const muted = colors.getPropertyValue('--connector').trim();
-    const signal = colors.getPropertyValue('--signal').trim();
     const boxes = new Map([...nodes].map(([id, {glyph}]) => [id, glyph.getBoundingClientRect()]));
+    const tones = new Map([...nodes].map(([id, {button}]) =>
+      [id, getComputedStyle(button).getPropertyValue('--node-ink').trim()]));
 
     function connect(parent) {
       const start = boxes.get(parent.stage.id);
@@ -118,7 +119,9 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
         const y1 = nodes.get(parent.stage.id).button.getBoundingClientRect().bottom - bounds.top;
         const y2 = end.top - bounds.top;
         const elbow = (y1 + y2) / 2;
-        ink.strokeStyle = onPath(child) ? signal : muted;
+        ink.strokeStyle = tones.get(child.stage.id) || muted;
+        ink.globalAlpha = onPath(child) ? .95 : .48;
+        ink.lineWidth = onPath(child) ? 1.6 : 1;
         ink.beginPath();
         ink.moveTo(x1, y1);
         ink.lineTo(x1, elbow);
@@ -278,7 +281,9 @@ export function createBuildTree({container, heading, resetFilter, log, size, pla
   }
 
   function setPlan(value) {
-    plan.textContent = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+    const words = typeof value === 'string' && value.trim() ? value.trim().split(/\s+/) : [];
+    const limit = 34;
+    plan.textContent = words.slice(0, limit).join(' ') + (words.length > limit ? '…' : '');
     plan.parentElement.hidden = !plan.textContent;
   }
 

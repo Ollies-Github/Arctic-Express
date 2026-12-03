@@ -13,16 +13,8 @@
   <header class="masthead">
     <div class="topbar">
       <a class="brand" href="#brief"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
-      <span class="environment" id="creem-mode" hidden></span>
-      <button id="sessions-toggle" class="button secondary" type="button" aria-haspopup="dialog">Library</button>
       <button id="new-build" class="button secondary" type="button" hidden>New build</button>
     </div>
-    <nav class="step-nav" aria-label="Dataset workflow">
-      <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Plan</a>
-      <a href="#trace" data-view="trace"><span>02</span> Build</a>
-      <a href="#dataset" data-view="dataset"><span>03</span> Dataset</a>
-      <a href="#shop" data-view="shop" class="shop-nav">Dataset Shop</a>
-    </nav>
   </header>
 
   <dialog id="sessions-dialog" aria-labelledby="sessions-heading">
@@ -39,11 +31,18 @@
     <ul id="sessions-list"></ul>
   </dialog>
 
+  <div class="workspace-shell">
+  <nav class="step-nav" aria-label="Dataset workflow">
+    <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Plan</a>
+    <a href="#trace" data-view="trace"><span>02</span> Build</a>
+    <a href="#dataset" data-view="dataset"><span>03</span> Dataset</a>
+    <button id="sessions-toggle" type="button" aria-haspopup="dialog">Library</button>
+    <a href="#shop" data-view="shop" class="shop-nav">Dataset Shop</a>
+  </nav>
   <main>
     <div id="workflow-view">
       <section class="workflow-step" id="brief-view" aria-labelledby="brief-heading">
         <div class="workflow-heading">
-          <span class="step-index" aria-hidden="true">01</span>
           <h1 id="brief-heading" tabindex="-1">Plan your dataset</h1>
           <p>Describe the records, fields, and source constraints.</p>
         </div>
@@ -53,22 +52,12 @@
               <label for="dataset-brief">Dataset brief</label>
               <textarea id="dataset-brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What should each record contain?"></textarea>
             </div>
-            <div class="settings">
-              <div class="field">
+            <p id="brief-context" class="section-description" hidden></p>
+            <div class="composer-actions">
+              <div class="row-setting">
                 <label for="row-count">Maximum rows</label>
                 <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required>
               </div>
-              <div class="field">
-                <label for="keenable-budget">Keenable budget <span>USD</span></label>
-                <input id="keenable-budget" name="keenable_budget" type="number" value="0.90" min="0" max="1000" step="0.01" required>
-              </div>
-              <div class="field">
-                <label for="claude-budget">Claude budget <span>USD</span></label>
-                <input id="claude-budget" name="claude_budget" type="number" value="0.10" min="0" max="1000" step="0.01" required>
-              </div>
-            </div>
-            <div class="composer-actions">
-              <p id="brief-context" class="muted" hidden></p>
               <button id="submit" class="button primary" type="submit">Run build</button>
             </div>
           </form>
@@ -80,12 +69,15 @@
         </div>
       </section>
 
-      <section class="workflow-step" id="trace-view" aria-labelledby="trace-heading">
+      <section class="workflow-step" id="trace-view" aria-labelledby="trace-heading" hidden>
         <div class="workflow-heading">
-          <span class="step-index" aria-hidden="true">02</span>
-          <h2 id="trace-heading" tabindex="-1">Build</h2>
+          <h1 id="trace-heading" tabindex="-1">Build</h1>
           <p class="run-brief" id="run-brief">Sources and validation activity appear here.</p>
           <span id="status" class="status" aria-live="polite">Ready</span>
+        </div>
+        <div class="workspace-panel empty-stage" id="trace-empty">
+          <p>Run a build to see its sourcing plan and activity.</p>
+          <a class="button secondary" href="#brief">Open plan</a>
         </div>
         <div class="workflow-body stage-content" id="trace-details" hidden>
           <dl class="metrics trace-metrics" aria-label="Build metrics">
@@ -104,7 +96,7 @@
                 <div id="build-tree" class="binary-tree" aria-label="Build stage map"></div>
               </div>
               <div class="plan-summary" id="plan-summary" hidden>
-                <h4>Claude’s sourcing plan</h4>
+                <h4>Derive’s plan</h4>
                 <p id="plan-summary-text"></p>
               </div>
               <div class="activity-panel">
@@ -126,12 +118,15 @@
         </div>
       </section>
 
-      <section class="workflow-step" id="dataset-view" aria-labelledby="dataset-heading">
+      <section class="workflow-step" id="dataset-view" aria-labelledby="dataset-heading" hidden>
         <div class="workflow-heading">
-          <span class="step-index" aria-hidden="true">03</span>
-          <h2 id="dataset-heading" tabindex="-1">Dataset</h2>
+          <h1 id="dataset-heading" tabindex="-1">Dataset</h1>
           <p id="counts">Validated records appear here after a build.</p>
           <button id="refine" type="button" class="button secondary" hidden>Refine brief</button>
+        </div>
+        <div class="workspace-panel empty-stage" id="dataset-empty">
+          <p>Complete a build or reopen an export from Library.</p>
+          <a class="button secondary" href="#trace">Open build</a>
         </div>
         <div id="dataset-content" class="workflow-body stage-content" hidden>
           <dl class="metrics output-metrics" aria-label="Source processing">
@@ -162,6 +157,14 @@
             <h2 id="records-heading">Records</h2>
             <div class="table-scroll" id="output-rows" tabindex="0" aria-label="Scrollable dataset preview"></div>
           </section>
+          <section class="workspace-panel subscription-bar" id="subscription-panel" aria-labelledby="subscription-heading" hidden>
+            <div>
+              <h2 id="subscription-heading">Dataset refresh</h2>
+              <p class="section-description">Sandbox monthly billing for future dataset refreshes.</p>
+            </div>
+            <button type="button" class="button secondary" id="creem-subscribe">Subscribe in test mode</button>
+            <p class="notice" role="status" id="subscription-notice" hidden></p>
+          </section>
         </div>
       </section>
     </div>
@@ -172,7 +175,6 @@
           <p>Inspect a data sample and its sources before buying a versioned export.</p>
         </div>
         <div class="shop-header-actions">
-          <span id="shop-mode" class="shop-mode" hidden></span>
           <a id="shop-storefront" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Creem storefront</a>
         </div>
       </header>
@@ -180,5 +182,6 @@
       <div class="shop-list" id="shop-products" aria-label="Dataset releases"></div>
     </section>
   </main>
+  </div>
 </body>
 </html>

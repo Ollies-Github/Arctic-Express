@@ -16,6 +16,7 @@ import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable
 from threading import Lock
@@ -47,8 +48,8 @@ MAX_STALLED_BATCHES = 3
 PUBLIC_FETCH_BATCH = 10
 AUTHENTICATED_FETCH_BATCH = 20
 CATALOG_REVIEW_BATCH = 40
-DEFAULT_KEENABLE_BUDGET = Decimal("0.90")
-DEFAULT_CLAUDE_BUDGET = Decimal("0.10")
+DEFAULT_KEENABLE_BUDGET = Decimal("10")
+DEFAULT_CLAUDE_BUDGET = Decimal("1")
 SEARCH_PRICE = Decimal("0.004")
 FETCH_PRICE = Decimal("0.004")
 MODEL_PRICES = {
@@ -190,8 +191,21 @@ class KeenableSpend(Spend):
 @dataclass
 class ClaudeSpend(Spend):
     calls: int = 0
+    reserved: Decimal = Decimal(0)
     tokens: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
     on_update: Callable = lambda: None
+
+    @contextmanager
+    def reserve(self, ceiling):
+        with self.lock:
+            if self.spent + self.reserved + ceiling > self.limit:
+                raise BudgetLimit(self.provider)
+            self.reserved += ceiling
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.reserved -= ceiling
 
     def record(self, usage, cost):
         with self.lock:
@@ -712,15 +726,29 @@ IMPORT_SCHEMA = {
 }
 
 
+def claude_message(payload, key, spend, input_ceiling):
+    input_rate, output_rate = MODEL_PRICES[payload["model"]]
+    ceiling = (input_rate * input_ceiling + output_rate * payload["max_tokens"]) / 1_000_000
+    with spend.reserve(ceiling):
+        response = api(
+            "https://api.anthropic.com/v1/messages", "Claude",
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+            payload=payload, timeout=120,
+        )
+        usage = response.get("usage", {})
+        cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
+        spend.record(usage, cost)
+    return response, usage
+
+
 def model_json(system: str, user_text: str | list, schema: dict, max_tokens: int, key: str, spend: ClaudeSpend,
                *, model=None):
     model = model or MODEL
-    input_rate, output_rate = MODEL_PRICES[model]
     if isinstance(user_text, str):
         size = len(user_text.encode())
     else:
-        size = sum(3200 if block["type"] == "image" else len(block["text"].encode()) for block in user_text)
-    spend.check((input_rate * (size + 4500) + output_rate * max_tokens) / 1_000_000)
+        size = sum(8192 if block["type"] == "image" else len(block["text"].encode()) for block in user_text)
+    input_ceiling = size + len(system.encode()) + len(json.dumps(schema).encode()) + 4500
     settings = {
         "claude-haiku-5-5": "disabled",
         "claude-sonnet-5-5": "between_tools",
@@ -730,18 +758,11 @@ def model_json(system: str, user_text: str | list, schema: dict, max_tokens: int
     output_config = {"format": {"type": "json_schema", "schema": schema}}
     if model == "claude-opus-5-5":
         output_config["effort"] = "low"
-    response = api(
-        "https://api.anthropic.com/v1/messages", "Claude",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-        payload={
-            "model": model, "max_tokens": max_tokens, **thinking,
-            "system": system, "messages": [{"role": "user", "content": user_text}],
-            "output_config": output_config,
-        }, timeout=120,
-    )
-    usage = response.get("usage", {})
-    cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
-    spend.record(usage, cost)
+    response, usage = claude_message({
+        "model": model, "max_tokens": max_tokens, **thinking,
+        "system": system, "messages": [{"role": "user", "content": user_text}],
+        "output_config": output_config,
+    }, key, spend, input_ceiling)
     if response.get("stop_reason") == "max_tokens":
         raise OutputLimit(usage)
     try:
@@ -753,32 +774,20 @@ def model_json(system: str, user_text: str | list, schema: dict, max_tokens: int
 
 def model_tools(system: str, messages: list, tools: list, max_tokens: int, key: str, spend: ClaudeSpend) -> dict:
     """Call Anthropic Messages API with tool definitions for autonomous orchestration."""
-    input_rate, output_rate = MODEL_PRICES[MODEL]
     approx_bytes = (
         len(system.encode())
         + len(json.dumps(tools).encode())
         + len(json.dumps(messages, ensure_ascii=False).encode())
     )
-    est_input_tokens = approx_bytes // 3 + 500
-    spend.check((input_rate * est_input_tokens + output_rate * max_tokens) / 1_000_000)
     thinking = {"thinking": {"type": "disabled"}} if MODEL == "claude-haiku-5-5" else {}
-    response = api(
-        "https://api.anthropic.com/v1/messages",
-        "Claude",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-        payload={
-            "model": MODEL,
-            "max_tokens": max_tokens,
-            **thinking,
-            "system": system,
-            "tools": tools,
-            "messages": messages,
-        },
-        timeout=120,
-    )
-    usage = response.get("usage", {})
-    cost = (input_rate * usage.get("input_tokens", 0) + output_rate * usage.get("output_tokens", 0)) / 1_000_000
-    spend.record(usage, cost)
+    response, _ = claude_message({
+        "model": MODEL,
+        "max_tokens": max_tokens,
+        **thinking,
+        "system": system,
+        "tools": tools,
+        "messages": messages,
+    }, key, spend, approx_bytes + 2000)
     return response
 
 
@@ -1263,6 +1272,37 @@ def reusable_rows(directory):
                     yield row
 
 
+def prune_null_fields(directory, emit):
+    """Remove data columns that have no populated value anywhere in the export."""
+    path = directory / "dataset.jsonl"
+    empty = set()
+    populated = set()
+    with path.open(encoding="utf-8") as rows:
+        for line in rows:
+            data = json.loads(line).get("data")
+            if isinstance(data, dict):
+                for field, value in data.items():
+                    (empty if value is None else populated).add(field)
+    dropped = empty - populated
+    if not dropped:
+        return dropped
+    temporary = directory / ".dataset-normalized.jsonl"
+    with path.open(encoding="utf-8") as rows, temporary.open("w", encoding="utf-8") as export:
+        for line in rows:
+            row = json.loads(line)
+            data = row.get("data")
+            if isinstance(data, dict) and not dropped.isdisjoint(data):
+                row["data"] = {field: value for field, value in data.items() if field not in dropped}
+                sources = row.get("field_sources")
+                if isinstance(sources, dict):
+                    row["field_sources"] = {field: source for field, source in sources.items() if field not in dropped}
+                line = json.dumps(row, ensure_ascii=False) + "\n"
+            export.write(line)
+    temporary.replace(path)
+    emit("export_pruned", fields=sorted(dropped))
+    return dropped
+
+
 def read_published_dataset(url):
     try:
         return request(url, timeout=12, publisher_redirects=True)
@@ -1566,6 +1606,7 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
                 f"(primary={len(primary_rows)}, secondary={len(secondary_rows)}). Try adjusting the brief or budget."
             )
 
+        prune_null_fields(directory, emit)
         manifest = {
             "id": run_id,
             "brief": brief,
@@ -1855,6 +1896,7 @@ def build_orchestrated(brief, message, count, key, keenable_spend, claude_spend,
             else ("image" if has_images else "orchestrated_records")
         )
         plan_obj = orch_state.get("plan") or prior_plan
+        prune_null_fields(directory, emit)
         manifest = {
             "id": run_id,
             "brief": brief,
@@ -1918,8 +1960,10 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         combined = parse_budget("API", budget, DEFAULT_KEENABLE_BUDGET + DEFAULT_CLAUDE_BUDGET)
         keenable_budget = combined * Decimal("0.90")
         claude_budget = combined - keenable_budget
-    keenable_spend = KeenableSpend("Keenable", parse_budget("Keenable", keenable_budget, DEFAULT_KEENABLE_BUDGET))
-    claude_spend = ClaudeSpend("Claude", parse_budget("Claude", claude_budget, DEFAULT_CLAUDE_BUDGET))
+    keenable_spend = KeenableSpend("Keenable", min(DEFAULT_KEENABLE_BUDGET,
+                                   parse_budget("Keenable", keenable_budget, DEFAULT_KEENABLE_BUDGET)))
+    claude_spend = ClaudeSpend("Claude", min(DEFAULT_CLAUDE_BUDGET,
+                               parse_budget("Claude", claude_budget, DEFAULT_CLAUDE_BUDGET)))
     source_stats = keenable_spend.source_stats
     deliver_event = emit
 
@@ -2415,6 +2459,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             if stop_reason == "no_validated_progress":
                 raise BuildError(f"No records passed validation after {MAX_STALLED_BATCHES} consecutive source batches.")
             raise BuildError("No generated rows passed the source checks. Try a narrower brief.")
+        dropped = prune_null_fields(build_directory, emit)
         manifest = {
             "id": run_id, "brief": brief, "message": message, "created_at": datetime.now(timezone.utc).isoformat(),
             "model": None if recipe else MODEL, "years": years, "requested_rows": count, "rows": accepted,
@@ -2434,7 +2479,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
             **({"atlas_snapshot": atlas_snapshot} if recipe else {}),
             "max_generation_batch_rows": biggest_generation_batch,
             "generation_review_calls": generation_review_calls,
-            "output_columns": output_columns or [],
+            "output_columns": [column for column in output_columns or [] if column["name"] not in dropped],
             "requirements": requirements,
             "missing_field_counts": field_gaps,
             "enriched_rows": enrichment_matches,
@@ -2454,8 +2499,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("brief")
     parser.add_argument("--rows", type=int, default=5)
-    parser.add_argument("--keenable-budget", metavar="USD", help="Keenable budget (default $0.90)")
-    parser.add_argument("--claude-budget", metavar="USD", help="Claude budget (default $0.10)")
+    parser.add_argument("--keenable-budget", metavar="USD", help="Lower the $10 Keenable cap")
+    parser.add_argument("--claude-budget", metavar="USD", help="Lower the $1 Claude cap")
     parser.add_argument("--budget", metavar="USD", help="Legacy combined budget, split 90%% Keenable and 10%% Claude")
     options = parser.parse_args()
     try:
