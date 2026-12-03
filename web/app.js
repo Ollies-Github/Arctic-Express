@@ -5,11 +5,10 @@ const byId = id => document.getElementById(id);
 const form = byId('build-form');
 const brief = byId('dataset-brief');
 const rowsInput = byId('row-count');
-const keenableBudget = byId('keenable-budget');
-const claudeBudget = byId('claude-budget');
 const submit = byId('submit');
 const status = byId('status');
 const checkoutButton = byId('creem-build-checkout');
+const subscribeButton = byId('creem-subscribe');
 const sessionsButton = byId('sessions-toggle');
 const sessionsDialog = byId('sessions-dialog');
 const views = ['brief', 'trace', 'dataset', 'shop'];
@@ -38,7 +37,12 @@ let currentBuild = null;
 let activeSessionId = null;
 let running = false;
 let currentView;
-let pollCycle = 0;
+const checkoutModes = {
+  export: {button: checkoutButton, endpoint: '/creem/checkout', storage: 'pending-creem-order',
+    notice: 'creem-banner', quote: 'checkout_quote', cycle: 0},
+  subscription: {button: subscribeButton, endpoint: '/creem/subscription', storage: 'pending-creem-subscription',
+    notice: 'subscription-notice', quote: 'subscription_quote', cycle: 0},
+};
 let logEntries = [];
 
 function readStorage(key, fallback) {
@@ -56,31 +60,35 @@ function element(tag, label, name) {
   return part;
 }
 
-for (const [field, key] of [[rowsInput, 'dataset-rows'],
-  [keenableBudget, 'dataset-keenable-budget'], [claudeBudget, 'dataset-claude-budget']]) {
-  const saved = sessionStorage.getItem(key);
-  if (saved !== null && !(key === 'dataset-claude-budget' && saved === '0.10')) field.value = saved;
-  field.addEventListener('input', () => sessionStorage.setItem(key, field.value));
-}
+rowsInput.value = sessionStorage.getItem('dataset-rows') ?? rowsInput.value;
+rowsInput.addEventListener('input', () => sessionStorage.setItem('dataset-rows', rowsInput.value));
 
-function showView(view, {focus = false, scroll = focus, changeAddress = false} = {}) {
+function showView(view, {focus = false, changeAddress = false} = {}) {
   const active = views.includes(view) ? view : view === 'build' ? 'trace' : 'brief';
   if (changeAddress && location.hash !== `#${active}`) {
     if (changeAddress === 'replace') history.replaceState({}, '', `#${active}`);
     else history.pushState({}, '', `#${active}`);
   }
-  if (active === 'shop' && currentView !== 'shop') shop.resume(new URLSearchParams(location.search));
+  const previous = currentView;
+  const panel = byId(`${active}-view`);
+  if (active === 'shop' && previous !== 'shop') shop.resume(new URLSearchParams(location.search));
   currentView = active;
   byId('workflow-view').hidden = active === 'shop';
-  byId('shop-view').hidden = active !== 'shop';
+  for (const name of views) byId(`${name}-view`).hidden = name !== active;
   for (const link of document.querySelectorAll('[data-view]')) {
-    if (link.dataset.view === active) link.setAttribute('aria-current', 'step');
+    if (link.dataset.view === active) link.setAttribute('aria-current', active === 'shop' ? 'page' : 'step');
     else link.removeAttribute('aria-current');
   }
+  if (previous !== active) {
+    window.scrollTo({top: 0, behavior: 'instant'});
+    if (previous && !reducedMotion.matches) {
+      const direction = views.indexOf(active) > views.indexOf(previous) ? 1 : -1;
+      panel.getAnimations().forEach(animation => animation.cancel());
+      panel.animate([{opacity: .65, transform: `translateX(${direction * 8}px)`},
+        {opacity: 1, transform: 'none'}], {duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)'});
+    }
+  }
   if (focus) byId(`${active}-heading`).focus({preventScroll: true});
-  if (scroll) byId(`${active}-view`).scrollIntoView({
-    block: 'start', behavior: reducedMotion.matches ? 'instant' : 'smooth',
-  });
 }
 
 for (const link of document.querySelectorAll('a[href^="#"]')) {
@@ -123,6 +131,7 @@ function setStatus(text, tone = '') {
   status.textContent = text;
   status.dataset.tone = tone;
   byId('trace-details').hidden = text === 'Ready';
+  byId('trace-empty').hidden = text !== 'Ready';
 }
 
 function showNotice(id, text, tone = '') {
@@ -148,7 +157,7 @@ function renderUsage(data) {
   panel.hidden = !costs;
   if (!costs) return;
   const visible = [`Keenable estimate ${estimatedUSD.format(Number(costs.keenable))}`,
-    `Claude estimate ${estimatedUSD.format(Number(costs.claude))}`];
+    `Model estimate ${estimatedUSD.format(Number(costs.claude))}`];
   if (keen) visible.push(`${numbers.format(keen.search_calls)} searches, ${numbers.format(keen.pages_requested)} pages requested`);
   byId('usage').textContent = visible.join(' · ');
 }
@@ -267,16 +276,26 @@ function renderRecords(rows, id, output = byId('output-rows')) {
 
 function renderExport(build) {
   const ready = Boolean(build);
+  byId('dataset-empty').hidden = ready;
   byId('dataset-content').hidden = !ready;
   byId('inspect-dataset').hidden = !ready;
   byId('refine').hidden = !ready;
   if (!ready) {
     byId('counts').textContent = 'Validated records appear here after a build.';
     showNotice('creem-banner', '');
+    showNotice('subscription-notice', '');
     return;
   }
 
   const {id, rows, preview, unlocked, checkout_quote: quote, creem_receipt: receipt} = build;
+  const recurring = build.subscription_quote;
+  byId('subscription-panel').hidden = !recurring;
+  if (recurring) {
+    subscribeButton.disabled = Boolean(build.test_subscription);
+    subscribeButton.textContent = build.test_subscription ? 'Test subscription confirmed'
+      : `Test subscribe for ${formatPrice(recurring.amount, recurring.currency)}/mo`;
+    showNotice('subscription-notice', build.test_subscription ? 'Creem confirmed the test subscription.' : '', 'success');
+  }
   const filename = build.download_filename || 'dataset.jsonl';
   const zip = filename === 'dataset.zip';
   const output = `/download/${id}`;
@@ -324,7 +343,7 @@ function inspectBuild(build, {live = false} = {}) {
 }
 
 function resetWorkspace() {
-  pollCycle++;
+  for (const mode of Object.values(checkoutModes)) mode.cycle++;
   buildId = null;
   currentBuild = null;
   activeSessionId = null;
@@ -346,7 +365,7 @@ function newBuild() {
   if (running) return;
   resetWorkspace();
   history.replaceState({}, '', '/#brief');
-  showView('brief', {scroll: true});
+  showView('brief');
   sessionsDialog.close();
   brief.focus();
 }
@@ -482,63 +501,73 @@ sessionsButton.addEventListener('click', () => {
   refreshLibrary(libraryView);
 });
 
-async function completeCheckout(token, target) {
-  const cycle = ++pollCycle;
-  for (let i = 0; i < 90 && cycle === pollCycle; i++) {
+async function completeCheckout(token, target, kind = 'export') {
+  const mode = checkoutModes[kind];
+  const cycle = ++mode.cycle;
+  for (let i = 0; i < 90 && cycle === mode.cycle; i++) {
     try {
-      const order = await jsonRequest(`/creem/order/${encodeURIComponent(token)}`);
-      if (cycle !== pollCycle) return;
+      const order = await jsonRequest('/creem/order/' + encodeURIComponent(token));
+      if (cycle !== mode.cycle) return;
+      if ((order.kind === 'subscription') !== (kind === 'subscription') || (target && order.build_id !== target)) {
+        throw new Error('Creem returned an order for a different checkout.');
+      }
       if (order.paid) {
-        sessionStorage.removeItem('pending-creem-order');
-        const id = order.build_id || target;
+        sessionStorage.removeItem(mode.storage);
+        const id = order.build_id;
         if (!running && id && (!buildId || buildId === id)) {
-          inspectBuild(await jsonRequest(`/builds/${id}`));
-          history.replaceState({}, '', '/#dataset');
-          showView('dataset', {scroll: true});
+          inspectBuild(await jsonRequest('/builds/' + id), {live: Boolean(currentBuild)});
+          history.replaceState({}, '', '/?build_id=' + encodeURIComponent(id) + '#dataset');
+          showView('dataset');
         }
         return;
       }
       if (['expired', 'price_mismatch'].includes(order.status)) {
-        sessionStorage.removeItem('pending-creem-order');
-        showNotice('creem-banner', order.status === 'expired' ? 'The checkout expired. Start a new checkout.'
+        sessionStorage.removeItem(mode.storage);
+        showNotice(mode.notice, order.status === 'expired' ? 'The checkout expired. Start a new checkout.'
           : 'Creem could not verify the quoted price.', 'error');
         return;
       }
     } catch (error) {
-      if (cycle === pollCycle) showNotice('creem-banner', error.message, 'error');
+      if (cycle === mode.cycle) showNotice(mode.notice, error.message, 'error');
       return;
     }
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
 }
 
-checkoutButton.addEventListener('click', async () => {
-  const target = currentBuild?.id;
-  if (!target || !currentBuild.checkout_quote) return;
-  const pending = readStorage('pending-creem-order');
-  const alreadyOpen = pending?.build_id === target && pending?.url;
-  const popup = alreadyOpen ? null : window.open('', '_blank');
-  if (popup) popup.opener = null;
-  checkoutButton.disabled = true;
-  try {
-    const order = alreadyOpen ? pending : await jsonRequest('/creem/checkout', {build_id: target});
-    const url = new URL(order.checkout_url || order.url);
-    if (url.protocol !== 'https:' || !/(^|\.)creem\.io$/.test(url.hostname)) throw new Error('Creem returned an invalid checkout address.');
-    sessionStorage.setItem('pending-creem-order', JSON.stringify({token: order.token, build_id: target, url: url.href}));
-    if (popup) popup.location.replace(url.href);
-    const notice = byId('creem-banner');
-    notice.dataset.tone = '';
-    notice.replaceChildren(document.createTextNode('Waiting for payment. '), evidenceLink(url.href, 'Open Creem checkout'));
-    notice.hidden = false;
-    attachDelivery(currentBuild, 'pending');
-    await completeCheckout(order.token, target);
-  } catch (error) {
-    popup?.close();
-    showNotice('creem-banner', error.message, 'error');
-  } finally {
-    if (currentBuild?.id === target) checkoutButton.disabled = !currentBuild.checkout_quote;
-  }
-});
+for (const [kind, mode] of Object.entries(checkoutModes)) {
+  mode.button.addEventListener('click', async () => {
+    const target = currentBuild?.id;
+    if (!target || !currentBuild[mode.quote]) return;
+    const pending = readStorage(mode.storage);
+    const alreadyOpen = pending?.build_id === target && pending?.url;
+    const popup = alreadyOpen ? null : window.open('', '_blank');
+    if (popup) popup.opener = null;
+    mode.button.disabled = true;
+    try {
+      const order = alreadyOpen ? pending : await jsonRequest(mode.endpoint, {build_id: target});
+      const url = new URL(order.checkout_url || order.url);
+      if (url.protocol !== 'https:' || !/(^|\.)creem\.io$/.test(url.hostname)
+          || (kind === 'subscription' && !url.pathname.startsWith('/test/checkout/'))) {
+        throw new Error('Creem returned an invalid checkout address.');
+      }
+      sessionStorage.setItem(mode.storage, JSON.stringify({token: order.token, build_id: target, url: url.href}));
+      if (popup) popup.location.replace(url.href);
+      const notice = byId(mode.notice);
+      notice.dataset.tone = '';
+      notice.replaceChildren(document.createTextNode('Waiting for Creem. '), evidenceLink(url.href, 'Open checkout'));
+      notice.hidden = false;
+      if (kind === 'export') attachDelivery(currentBuild, 'pending');
+      await completeCheckout(order.token, target, kind);
+    } catch (error) {
+      popup?.close();
+      showNotice(mode.notice, error.message, 'error');
+    } finally {
+      if (currentBuild?.id === target) mode.button.disabled = !currentBuild[mode.quote] ||
+        (kind === 'subscription' && Boolean(currentBuild.test_subscription));
+    }
+  });
+}
 
 async function readEvents(response, consume) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -568,7 +597,7 @@ form.addEventListener('submit', async event => {
 
   const previous = buildId;
   running = true;
-  pollCycle++;
+  for (const mode of Object.values(checkoutModes)) mode.cycle++;
   submit.disabled = true;
   byId('new-build').disabled = true;
   sessionsButton.disabled = true;
@@ -592,8 +621,7 @@ form.addEventListener('submit', async event => {
   try {
     const response = await fetch('/build', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({brief: message, rows: Number(rowsInput.value), keenable_budget: keenableBudget.value,
-        claude_budget: claudeBudget.value, previous_build_id: previous}),
+      body: JSON.stringify({brief: message, rows: Number(rowsInput.value), previous_build_id: previous}),
     });
     if (response.status === 409) throw new Error('Another build is running. Try again when it completes.');
     if (!response.ok || !response.body) throw new Error('The dataset server could not start the build.');
@@ -616,9 +644,7 @@ form.addEventListener('submit', async event => {
     tree.finish('complete');
     appendHistory('response', `Exported ${numbers.format(completion.rows)} records.`);
     brief.value = '';
-    const trace = byId('trace-view').getBoundingClientRect();
-    const following = currentView === 'trace' && trace.top < window.innerHeight && trace.bottom > 110;
-    if (following && [document.body, byId('trace-heading')].includes(document.activeElement)) {
+    if (currentView === 'trace' && [document.body, byId('trace-heading')].includes(document.activeElement)) {
       showView('dataset', {focus: true, changeAddress: 'replace'});
     }
   } catch (error) {
@@ -639,7 +665,7 @@ form.addEventListener('submit', async event => {
 
 byId('new-build').addEventListener('click', newBuild);
 byId('refine').addEventListener('click', () => {
-  showView('brief', {scroll: true, changeAddress: true});
+  showView('brief', {changeAddress: true});
   brief.focus({preventScroll: true});
 });
 
@@ -649,27 +675,23 @@ async function init() {
   const destination = shopReturn ? 'shop' : location.hash.slice(1);
   showView(destination, {changeAddress: shopReturn});
   drawHistory();
-  jsonRequest('/creem/status').then(config => {
-    if (!config) return;
-    const label = byId('creem-mode');
-    label.textContent = config.configured ? (config.mode === 'test' ? 'Creem test mode' : 'Creem connected') : 'Creem not configured';
-    label.hidden = false;
-  }).catch(() => {});
-  const pending = readStorage('pending-creem-order', {});
-  const linkedBuild = query.get('build_id') || pending.build_id;
+  const returnKind = query.get('kind') === 'subscription' ? 'subscription' : 'export';
+  const pendingOrders = Object.entries(checkoutModes).map(([kind, mode]) => [kind, readStorage(mode.storage, {})]);
+  const linkedBuild = query.get('build_id') || pendingOrders.find(([, order]) => order.build_id)?.[1].build_id;
   try {
     let build = null;
     if (linkedBuild) {
-      try { build = await jsonRequest(`/builds/${encodeURIComponent(linkedBuild)}`); } catch { }
+      try { build = await jsonRequest('/builds/' + encodeURIComponent(linkedBuild)); } catch { }
     }
     if (!running && build) inspectBuild(build);
     if (shopReturn) return;
-    if (query.get('creem_order')) showView('dataset', {scroll: true, changeAddress: true});
-    else if (['trace', 'build', 'dataset'].includes(destination)) showView(destination, {scroll: true});
-    const token = query.get('creem_order') || (pending.build_id === build?.id ? pending.token : null);
-    if (token) {
-      if (build?.unlocked) sessionStorage.removeItem('pending-creem-order');
-      else completeCheckout(token, query.get('build_id') || pending.build_id);
+    if (query.get('creem_order')) {
+      showView('dataset', {changeAddress: true});
+      completeCheckout(query.get('creem_order'), linkedBuild, returnKind);
+      return;
+    }
+    for (const [kind, pending] of pendingOrders) {
+      if (pending.token && pending.build_id === build?.id) completeCheckout(pending.token, build.id, kind);
     }
   } catch (error) {
     if (currentView === 'trace') showNotice('run-notice', error.message, 'error');

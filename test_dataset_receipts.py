@@ -12,6 +12,31 @@ import page_analysis
 
 
 class DatasetChatTests(unittest.TestCase):
+    def test_export_removes_only_fields_without_populated_values(self):
+        records = [
+            {"data": {"absent": None, "mixed": None, "zero": 0, "flag": False, "text": ""}},
+            {"data": {"absent": None, "mixed": "keep", "flag": None}},
+            {"data": {"mixed": 9}, "reference": {"url": "https://example.com"}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "dataset.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in records))
+            dropped = builder.prune_null_fields(directory, lambda *args, **kwargs: None)
+            saved = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual(dropped, {"absent"})
+        self.assertEqual(saved[0]["data"], {"mixed": None, "zero": 0, "flag": False, "text": ""})
+        self.assertEqual(saved[1]["data"], {"mixed": "keep", "flag": None})
+        self.assertEqual(saved[2], records[2])
+
+    def test_concurrent_model_calls_share_one_reservation_limit(self):
+        spend = builder.ClaudeSpend("Claude", Decimal("1"))
+        with spend.reserve(Decimal("0.70")):
+            with self.assertRaises(builder.BudgetLimit), spend.reserve(Decimal("0.40")):
+                self.fail("second call exceeded the remaining cap")
+        with spend.reserve(Decimal("1")):
+            self.assertEqual(spend.reserved, Decimal("1"))
+
     def test_exact_page_uses_inferred_limit_and_never_searches(self):
         url = "https://en.wikipedia.org/wiki/Test"
         request = f"Rank the three most frequent words on {url}"

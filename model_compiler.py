@@ -208,18 +208,22 @@ def quote_in_passage(quote: str, passage: str) -> bool:
         return False
     if q in p:
         return True
+    # Also check markdown-link-unwrapped passage so quoting "[Red Bull](https://...) | 80" as "Red Bull | 80" matches verbatim.
+    p_plain = normalize_text(re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", p))
+    if q in p_plain:
+        return True
     if len(q) < 10:
         return False
     # Strip markdown punctuation (bold/pipes/links) and check contiguous word run.
     q_words = WORD_RE.findall(q)
-    p_words = WORD_RE.findall(p)
+    p_words = WORD_RE.findall(p_plain)
     if len(q_words) < 3:
         return False
     q_joined = " ".join(q_words)
     p_joined = " ".join(p_words)
     if q_joined in p_joined:
         return True
-    # Allow minor ellipsis/table-cell gap if >= 80% of quote tokens appear inside a short window.
+    # Allow minor ellipsis/table-cell gap if >= 85% of quote tokens appear inside a short window.
     window = max(len(q_words) + 8, int(len(q_words) * 1.5))
     q_set = set(q_words)
     if not q_set:
@@ -258,9 +262,12 @@ WORD_SCALE_RE = re.compile(
 )
 UNIT_CONV_RE = re.compile(
     r"([-+−–]?\d+(?:,\d{3})*(?:\.\d+)?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b)\s*"
-    r"(g\s*/\s*cm[³3]|grams?\s+per\s+cubic\s+centimet(?:er|re)|miles?|mi\b|km\b|kilomet(?:er|re)s?|"
-    r"feet|foot|ft\b|met(?:er|re)s?\b|lbs?\b|pounds?|gw\b|gigawatts?|mw\b|megawatts?|"
-    r"hours?|hrs?\b|[°⁰]\s*f\b|deg(?:rees?)?\s*f\b)",
+    r"(g\s*/\s*cm[³3]|grams?\s+per\s+cubic\s+centimet(?:er|re)|"
+    r"fl\.?\s*oz\.?|fluid\s+ounces?|ounces?|oz\b|ml\b|millilit(?:er|re)s?|lit(?:er|re)s?|(?<=\d)\s*l\b|"
+    r"kg\b|kilograms?|mg\b|milligrams?|grams?|(?<=\d)\s*g\b|"
+    r"miles?|mi\b|km\b|kilomet(?:er|re)s?|feet|foot|ft\b|met(?:er|re)s?\b|lbs?\b|pounds?|"
+    r"gw\b|gigawatts?|mw\b|megawatts?|hours?|hrs?\b|minutes?|mins?\b|"
+    r"[°⁰]\s*f\b|deg(?:rees?)?\s*f\b|[°⁰]\s*c\b|deg(?:rees?)?\s*c\b)",
     re.I,
 )
 AMBIENT_ZERO_RE = re.compile(
@@ -383,9 +390,30 @@ def passage_numbers(passage: str) -> list[float]:
                 val = float(num_raw.replace(",", "").replace("\u2212", "-").replace("\u2013", "-"))
             except ValueError:
                 continue
-        u = re.sub(r"\s+", " ", unit_raw.strip().casefold())
+        u = re.sub(r"\s+", " ", unit_raw.strip().casefold()).rstrip(".")
         if "cm" in u or "cubic" in u:
             _add_rounded(values, val * 1000.0)
+        elif "fl" in u or u.startswith("fluid"):
+            _add_rounded(values, val * 29.5735)
+            _add_rounded(values, val * 30.0)
+        elif u == "oz" or u.startswith("ounce"):
+            _add_rounded(values, val * 29.5735)
+            _add_rounded(values, val * 30.0)
+            _add_rounded(values, val * 28.3495)
+        elif u == "ml" or u.startswith("millilit"):
+            _add_rounded(values, val / 29.5735)
+            _add_rounded(values, val / 1000.0)
+        elif u == "l" or u.startswith("lit"):
+            _add_rounded(values, val * 1000.0)
+        elif u == "kg" or u.startswith("kilogram"):
+            _add_rounded(values, val * 1000.0)
+            _add_rounded(values, val * 2.20462)
+        elif u == "mg" or u.startswith("milligram"):
+            _add_rounded(values, val / 1000.0)
+            _add_rounded(values, val * 1000.0)
+        elif u == "g" or u.startswith("gram"):
+            _add_rounded(values, val * 1000.0)
+            _add_rounded(values, val / 1000.0)
         elif u.startswith("mile") or u == "mi":
             _add_rounded(values, val * 1.60934)
         elif u.startswith("km") or u.startswith("kilomet"):
@@ -402,8 +430,14 @@ def passage_numbers(passage: str) -> list[float]:
             _add_rounded(values, val / 1000.0)
         elif u.startswith("hour") or u.startswith("hr"):
             _add_rounded(values, val / 24.0)
-        elif "f" in u:
+            _add_rounded(values, val * 60.0)
+        elif u.startswith("min"):
+            _add_rounded(values, val / 60.0)
+            _add_rounded(values, val * 60.0)
+        elif u.endswith("f"):
             _add_rounded(values, (val - 32.0) * 5.0 / 9.0)
+        elif u.endswith("c"):
+            _add_rounded(values, (val * 9.0 / 5.0) + 32.0)
 
     return values
 

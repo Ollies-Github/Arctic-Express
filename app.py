@@ -277,6 +277,7 @@ class Workspace(BaseHTTPRequestHandler):
                 total_rows = int(data.get("rows", 0))
                 creem_receipt = creem_billing.sync_pending_build_order(build_id)
                 unlocked = bool(creem_receipt and creem_receipt.get("paid"))
+                quote = creem_billing.quote_for_build(build_id, data)
                 preview_cap = 30 if unlocked else creem_billing.free_preview_limit(total_rows)
                 with latest.with_name("dataset.jsonl").open(encoding="utf-8") as file:
                     receipt = {key: data[key] for key in ("keenable_usage", "claude_calls", "claude_usage", "estimated_api_costs_usd") if key in data}
@@ -300,7 +301,9 @@ class Workspace(BaseHTTPRequestHandler):
                         "preview_limit": preview_cap,
                         "locked_rows": 0 if unlocked else max(0, total_rows - len(preview_rows)),
                         "creem_receipt": creem_receipt,
-                        "checkout_quote": creem_billing.quote_for_build(build_id, data),
+                        "checkout_quote": quote,
+                        "subscription_quote": creem_billing.subscription_quote(quote),
+                        "test_subscription": creem_billing.get_test_subscription(build_id),
                         "workflow": saved_workflow(latest.parent),
                         "preview": preview_rows,
                     }
@@ -396,7 +399,7 @@ class Workspace(BaseHTTPRequestHandler):
                 self.send_json(code, {"error": str(error)})
             return
 
-        if path not in {"/build", "/creem/checkout", "/shop/checkout", "/sessions"}:
+        if path not in {"/build", "/creem/checkout", "/creem/subscription", "/shop/checkout", "/sessions"}:
             self.send_error(404)
             return
         if self.headers.get("Content-Type", "").partition(";")[0] != "application/json":
@@ -421,7 +424,7 @@ class Workspace(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": str(error) or "Invalid session payload."})
             return
 
-        if path in {"/creem/checkout", "/shop/checkout"}:
+        if path in {"/creem/checkout", "/creem/subscription", "/shop/checkout"}:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 10_000:
@@ -449,11 +452,13 @@ class Workspace(BaseHTTPRequestHandler):
             if not (OUTPUTS / build_id / "manifest.json").is_file():
                 self.send_json(404, {"error": "This build does not exist."})
                 return
-            if creem_billing.is_build_paid(build_id):
+            subscription = path == "/creem/subscription"
+            if not subscription and creem_billing.is_build_paid(build_id):
                 self.send_json(409, {"error": "This export is already unlocked."})
                 return
             try:
-                checkout = creem_billing.create_checkout(
+                start_checkout = creem_billing.create_subscription_checkout if subscription else creem_billing.create_checkout
+                checkout = start_checkout(
                     base_url=base_url,
                     build_id=build_id,
                 )
@@ -468,9 +473,6 @@ class Workspace(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             brief = payload["brief"]
             count = payload.get("rows", 5)
-            budget = payload.get("budget")
-            keenable_budget = payload.get("keenable_budget")
-            claude_budget = payload.get("claude_budget")
             previous_build_id = payload.get("previous_build_id")
             if not isinstance(brief, str) or type(count) is not int or not 1 <= count <= MAX_ROWS:
                 raise ValueError()
@@ -494,8 +496,7 @@ class Workspace(BaseHTTPRequestHandler):
                 self._preview_cap = creem_billing.free_preview_limit(count)
                 self.workflow = []
                 self.emit_build_event("brief_received", requested=count)
-                result = build(brief, count, self.emit_build_event, budget=budget, keenable_budget=keenable_budget,
-                               claude_budget=claude_budget, previous_build_id=previous_build_id)
+                result = build(brief, count, self.emit_build_event, previous_build_id=previous_build_id)
                 total_rows = int(result.get("rows", 0))
                 unlocked = creem_billing.is_build_paid(result["id"])
                 final_cap = 30 if unlocked else creem_billing.free_preview_limit(total_rows)
@@ -544,6 +545,9 @@ class Workspace(BaseHTTPRequestHandler):
             if self._streamed_rows > self._preview_cap:
                 self.emit("row_locked", index=self._streamed_rows)
                 return
+            row = info["row"]
+            if isinstance(row.get("data"), dict):
+                info["row"] = {**row, "data": {field: value for field, value in row["data"].items() if value is not None}}
         self.emit(event, **info)
 
     def add_workflow_step(self, milestone):

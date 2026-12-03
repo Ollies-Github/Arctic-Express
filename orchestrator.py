@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
@@ -30,7 +31,7 @@ TOOLS = [
                 "goal": {"type": "string", "description": "One-sentence description of what this dataset enables"},
                 "reasoning": {
                     "type": "string",
-                    "description": "How you will gather and combine unstructured sources into workable rows",
+                    "description": "One short sentence describing the source strategy and how it supports the requested fields",
                 },
                 "columns": {
                     "type": "array",
@@ -173,17 +174,18 @@ TOOLS = [
     {
         "name": "extract_bulk_from_url",
         "description": (
-            "Fetch the FULL document (up to 120,000 chars: web page, Wikipedia table, government/CDC/WHO PDF, or CSV) "
+            "Fetch the FULL document (up to 120,000 chars: web page, Wikipedia table, database chart, government/CDC/WHO PDF, or CSV) "
             "and extract ALL structured rows across the entire document in parallel into a working table (`T1`, `T2`, ...). "
-            "Use this whenever a page contains a multi-row table or list (e.g., 50 US states, 190 countries, 40 plant species) "
-            "or whenever target_rows >= 10! You can pass `append_to_table` (e.g. 'T1') to stack rows from multiple URLs into one table."
+            "Use this whenever a page contains a multi-row table or list (e.g., 50 US states, 250 energy drinks, 190 countries, 40 species) "
+            "or whenever target_rows >= 10! Pass `append_to_table` (e.g. 'T1') to stack rows from multiple URLs into one big table. "
+            "Pass `allow_duplicate_keys=true` for empirical/study tables where multiple distinct rows share the same numeric key."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "url": {"type": "string"},
                 "table_name": {"type": "string"},
-                "key_field": {"type": "string", "description": "Primary entity or join key column (e.g. state, country, species)"},
+                "key_field": {"type": "string", "description": "Primary entity or join key column (e.g. state, drink_name, country, study_arm)"},
                 "columns": {
                     "type": "array",
                     "items": {
@@ -196,10 +198,52 @@ TOOLS = [
                         "required": ["name", "kind", "description"],
                     },
                 },
-                "append_to_table": {"type": ["string", "null"], "description": "Optional existing table_id (e.g. T1) to append rows into"},
-                "max_rows": {"type": "integer", "minimum": 1, "maximum": 500},
+                "append_to_table": {"type": ["string", "null"], "description": "Optional existing or target table_id (e.g. T1) to append rows into"},
+                "allow_duplicate_keys": {"type": "boolean", "description": "Set true for observation/study tables where multiple distinct rows may share the same key"},
+                "max_rows": {"type": "integer", "minimum": 1, "maximum": 5000},
             },
             "required": ["url", "table_name", "key_field", "columns"],
+        },
+    },
+    {
+        "name": "add_table_rows",
+        "description": (
+            "Add citation-verified rows (from `keenable_fetch` `evidence_id`s E1, E2, ...) directly into a working table (`T1`, `T2`, ...) "
+            "for later joining via `join_and_commit_tables`. Ideal for building empirical/clinical signal tables (`T2`) across 5-15 individual "
+            "research papers fetched with `keenable_fetch` (e.g., clinical dose-response arms across multiple timepoints and studies)!"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "table_id": {"type": ["string", "null"], "description": "Target table_id (e.g. 'T2') to create or append to"},
+                "table_name": {"type": "string"},
+                "key_field": {"type": "string", "description": "Primary entity or bridge key column name"},
+                "allow_duplicate_keys": {"type": "boolean", "description": "Default true; keeps distinct observations/studies that share the same numeric key"},
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {"type": "string"},
+                            "data": {"type": "object"},
+                            "citations": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "evidence_id": {"type": "string"},
+                                        "quote": {"type": "string"},
+                                        "fields": {"type": "array", "items": {"type": "string"}},
+                                    },
+                                    "required": ["evidence_id", "quote", "fields"],
+                                },
+                            },
+                        },
+                        "required": ["label", "data", "citations"],
+                    },
+                },
+            },
+            "required": ["table_name", "key_field", "rows"],
         },
     },
     {
@@ -207,7 +251,9 @@ TOOLS = [
         "description": (
             "Inner-join two extracted working tables (`left_table` and `right_table`, e.g. T1 and T2) on a shared normalized key "
             "(such as US state, country, species, or nearest numeric bridge) and commit ALL matched rows with dual-source citations "
-            "and 0% null on the joined variables. Set `attach_photos=true` to also attach vision-verified photos in parallel."
+            "and near-0% nulls on the joined variables. For `join_mode='nearest_number'`, supports `max_rel_diff` (default 0.40) and "
+            "`max_matches_per_left` (1-10; auto-scales round-robin when target_rows > len(left_table) and T2 has multiple distinct study cohorts/timepoints). "
+            "Set `attach_photos=true` to also attach vision-verified photos in parallel."
         ),
         "input_schema": {
             "type": "object",
@@ -218,10 +264,12 @@ TOOLS = [
                 "right_key": {"type": "string"},
                 "join_mode": {"type": "string", "enum": ["exact_normalized", "nearest_number"]},
                 "join_basis": {"type": "string", "description": "Short explanation of how the two tables were joined"},
+                "max_rel_diff": {"type": "number", "minimum": 0.05, "maximum": 1.0, "description": "Max relative difference for nearest_number matching (default 0.40)"},
+                "max_matches_per_left": {"type": "integer", "minimum": 1, "maximum": 10, "description": "For nearest_number: max distinct right-table cohorts/timepoints matched per left entity (interleaved round-robin)"},
                 "attach_photos": {"type": "boolean"},
                 "photo_entity_field": {"type": "string"},
                 "visual_subject": {"type": "string"},
-                "max_rows": {"type": "integer", "minimum": 1, "maximum": 1000},
+                "max_rows": {"type": "integer", "minimum": 1, "maximum": 10000},
             },
             "required": ["left_table", "right_table", "left_key", "right_key"],
         },
@@ -239,7 +287,7 @@ TOOLS = [
                 "attach_photos": {"type": "boolean"},
                 "photo_entity_field": {"type": "string", "description": "Column containing the species/object name to photograph"},
                 "visual_subject": {"type": "string", "description": "Optional visual qualifier (e.g. leaf, mushroom, flower)"},
-                "max_rows": {"type": "integer", "minimum": 1, "maximum": 1000},
+                "max_rows": {"type": "integer", "minimum": 1, "maximum": 10000},
             },
             "required": ["table_id"],
         },
@@ -309,11 +357,16 @@ CORE OPERATING PRINCIPLES:
      4) For single-table or multimodal photo datasets (`photos + attributes`), call `commit_table("T1", attach_photos=true, photo_entity_field=..., visual_subject=...)` to verify photos in parallel and stream dozens of rows fast!
    - **FOR SMALL/BESPOKE DATASETS (`target_rows <= 8`)** where facts live in prose across several pages, `keenable_fetch` + `find_verified_photo` + `commit_rows` works great too.
 
-2. GRANULARITY ALIGNMENT & PROXY VARIABLES (ZERO-SURRENDER CORRELATIONS):
-   - When pairing two domains (`X vs Y`, e.g. concerts in an area vs. hearing loss, or regional game sales vs. traffic incidents), BOTH tables MUST share the EXACT SAME geographic or entity granularity (e.g. both US states, OR both countries, OR both major cities).
-   - If your first table gives **US states** (e.g. CDC hearing loss by state), search specifically for **US state-level** data for the other side—do NOT fetch a city-level page and give up!
-   - If the literal X metric (e.g. exact annual concert count per state) isn't published as a clean table, use a closely related, authoritative published proxy at the matching granularity (e.g., *live music venues per state*, *BLS NAICS 711310 concert promoters/venues by state*, or *music festivals per state*), name the column accurately, and explain the proxy in `join_basis`.
-   - NEVER commit a dataset where an entire core requested variable (`X` or `Y`) is `null` across all rows while you still have turns and budget left!
+2. PREDICTIVE MODEL DECOMPOSITION, BRIDGE JOINS & HIGH-SCALE DATASETS (NEVER QUIT WITH 2-5 ROWS!):
+   - For ANY predictive model request ("predict Y from X", e.g., predict energy drink from heart rate, predict failure from sensor metrics, correlate concerts to hearing loss): **individual-level `(X, Y)` logs rarely exist publicly. NEVER give up with 2-5 rows and tell the user to run their own experiment!**
+   - Instead, decompose the problem like a data scientist and scale cleanly toward `target_rows` via TWO bulk working tables joined on a **shared bridge variable**:
+     * **Entity/Target Catalog (`T1`)**: Search for the LARGEST comprehensive reference tables/databases on the web (not just a small 20-row snippet!) and call `extract_bulk_from_url(..., append_to_table="T1")` on **2-4 rich databases in parallel** so `T1` reaches **100-500+ distinct entities** with their physical/chemical/geographic bridge attributes (e.g., for energy drinks: caffeine charts/databases + Wikipedia lists giving 300+ drinks with `drink_name`, `caffeine_mg`, `serving_ml`, `calories`; for regional models: all 50 US states or 190 countries).
+     * **Signal / Dose-Response Observations (`T2`)**: Gather **10-30+ distinct empirical/clinical study arms & measurement timepoints** spanning the full range of the bridge variable! Do BOTH:
+       - Call `keenable_fetch` on **6-12 open-access PMC/NIH clinical trials or meta-analyses** (8 URLs per call!) and add EVERY distinct dose arm and measurement timepoint (e.g., 30 min, 60 min, 120 min, 240 min post-dose, placebo 0 mg, 80 mg, 114 mg, 160 mg, 200 mg, 240 mg, 300 mg, 320 mg) into `T2` using **`add_table_rows(table_id="T2", allow_duplicate_keys=true)`**!
+       - AND/OR call `extract_bulk_from_url(..., append_to_table="T2", allow_duplicate_keys=true)` on systematic-review/meta-analysis summary tables!
+     * **Join (`join_and_commit_tables`)**: Inner-join `T1 × T2` using `join_mode="exact_normalized"` (for states/countries/species) OR `join_mode="nearest_number"` (for numeric bridge variables like `caffeine_mg`!). When `target_rows > len(T1)` and `T2` contains multiple distinct clinical cohorts/timepoints across each dose band, `nearest_number` pairs every `T1` entity round-robin with its closest distinct empirical cohorts/timepoints (`max_matches_per_left=3..6`), producing **hundreds to 1,000 real, dual-cited, low-null, ML-trainable rows with genuine real-world clinical variance**!
+   - For geographic correlations (`X vs Y`), BOTH tables MUST share the EXACT SAME granularity (both US states, OR both countries, OR both cities). If the literal X metric isn't published as a clean table at that granularity, use a closely related published proxy (e.g., *live music venues per state* for concerts), name the column accurately, and explain the proxy in `join_basis`.
+   - NEVER commit a dataset where an entire core requested variable (`X` or `Y`) is `null` across all rows, and NEVER abandon a populated `T1` table uncommitted!
 
 3. PARALLEL DISCOVERY & SOURCE QUALITY:
    - Prefer open-access full-text tables and registries (`cdc.gov`, `who.int`, `bls.gov`, `census.gov`, `pmc.ncbi.nlm.nih.gov`, `en.wikipedia.org`, university/government tables, raw data pages) over JS-only dashboards or paywalled abstracts.
@@ -371,6 +424,29 @@ def _chunk_document(text: str, *, chunk_chars: int = 5500, max_chunks: int = 14)
     return chunks
 
 
+def _split_chunk_in_half(chunk: str) -> list[str]:
+    """Split an oversized chunk into two line-safe halves while preserving any leading Markdown table header."""
+    lines = chunk.splitlines()
+    if len(lines) < 4:
+        return []
+    header: list[str] = []
+    body_start = 0
+    if (
+        len(lines) >= 2
+        and lines[0].strip().startswith("|")
+        and re.fullmatch(r"[\|\s:\-]+", lines[1].strip())
+    ):
+        header = lines[:2]
+        body_start = 2
+    body = lines[body_start:]
+    if len(body) < 2:
+        return []
+    mid = len(body) // 2
+    first = "\n".join(header + body[:mid]).strip()
+    second = "\n".join(header + body[mid:]).strip()
+    return [part for part in (first, second) if len(part) >= 40]
+
+
 def run_orchestrator(
     *,
     brief: str,
@@ -393,7 +469,7 @@ def run_orchestrator(
 ) -> dict:
     """Run Claude as the autonomous dataset orchestrator with deterministic quote/number verification."""
     if max_turns is None:
-        max_turns = max(12, min(18, 10 + (target_rows // 10)))
+        max_turns = max(12, min(20, 10 + (target_rows // 10)))
     store_lock = Lock()
     evidence_store: dict[str, tuple[dict, str]] = {}
     fetched_url_eids: dict[str, list[dict]] = {}
@@ -414,6 +490,8 @@ def run_orchestrator(
         "monitors": monitors,
         "sources": saved_sources,
         "turns": 0,
+        "search_count": 0,
+        "finish_rejects": 0,
     }
 
     user_payload = {
@@ -488,6 +566,8 @@ def run_orchestrator(
         query = (inp.get("query") or "").strip()[:240]
         if not query:
             return {"error": "query is required"}
+        with store_lock:
+            state["search_count"] += 1
         hits = keenable_search_fn(
             query,
             objective=(inp.get("objective") or "")[:400],
@@ -699,6 +779,7 @@ def run_orchestrator(
             valid_citations = []
             all_cited_numbers = []
             cited_raw_groups = []
+            cited_urls = set()
             field_sources = {}
             for cit in citations:
                 eid = cit.get("evidence_id")
@@ -717,6 +798,14 @@ def run_orchestrator(
                 valid_citations.append((src_entry, passage, cit.get("fields") or []))
                 all_cited_numbers.extend(model_compiler.passage_numbers(passage))
                 cited_raw_groups.append(model_compiler.raw_passage_numbers(passage))
+                cited_urls.add(meta["url"])
+            # Also ground numbers from sibling fetched passages of the SAME cited document URL (e.g., Methods dose + Results table).
+            for curl in cited_urls:
+                for sib in fetched_url_eids.get(curl, ()):
+                    sib_entry = evidence_store.get(sib.get("evidence_id"))
+                    if sib_entry:
+                        all_cited_numbers.extend(model_compiler.passage_numbers(sib_entry[1]))
+                        cited_raw_groups.append(model_compiler.raw_passage_numbers(sib_entry[1]))
 
             if not valid_citations:
                 state["rejected"] += 1
@@ -902,6 +991,7 @@ def run_orchestrator(
             return {"error": "Provide a valid https URL."}
         table_name = str(inp.get("table_name") or "table").strip()[:80]
         key_field = model_compiler.slugify(str(inp.get("key_field") or "entity")) or "entity"
+        allow_dup_keys = bool(inp.get("allow_duplicate_keys"))
         raw_cols = inp.get("columns") or []
         if isinstance(raw_cols, str):
             try:
@@ -925,7 +1015,7 @@ def run_orchestrator(
             return {"error": "Provide at least one column in columns[]."}
         if not any(c["name"] == key_field for c in col_specs):
             col_specs.insert(0, {"name": key_field, "kind": "text", "description": "Primary entity or join key"})
-        max_rows = max(1, min(int(inp.get("max_rows") or 120), 500))
+        max_rows = max(1, min(int(inp.get("max_rows") or max(200, target_rows)), 5000))
 
         pages = keenable_fetch_fn([url], max_chars=120000)
         if not pages or len(pages[0].get("content") or "") < 150:
@@ -938,7 +1028,13 @@ def run_orchestrator(
         digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
         meta = {"url": actual_url, "title": title, "provider": provider, "sha256": digest}
 
-        chunks = _chunk_document(text, chunk_chars=5500, max_chunks=14)
+        # Strip trailing bibliography ("## References") only when it starts past 65% of a long document.
+        if len(text) > 25000:
+            ref_match = re.search(r"\n#{1,3}\s+References\s*\n", text[int(len(text) * 0.65):], re.I)
+            if ref_match:
+                text = text[:int(len(text) * 0.65) + ref_match.start()]
+
+        chunks = _chunk_document(text, chunk_chars=2400, max_chunks=55)
         with store_lock:
             if digest not in seen_source_hashes:
                 seen_source_hashes.add(digest)
@@ -950,15 +1046,17 @@ def run_orchestrator(
         sys_prompt = (
             f"Extract ALL structured rows for table '{table_name}' from this document chunk.\n"
             "RULES:\n"
-            "1. Extract EVERY distinct valid row present in the chunk (do not stop at 3-5 if there are 20+ rows!).\n"
+            "1. Extract EVERY distinct valid row present in the chunk (never stop at a few examples!).\n"
             "2. Use ONLY the EXACT column names in columns[]. Normalize categories cleanly, lists as short string arrays, "
-            "and numeric values as pure numbers in the requested unit.\n"
+            "and numeric values as pure numbers in the requested unit (e.g., convert fl oz -> ml or hours -> min when requested).\n"
             "3. Set key to the primary entity/join value (same as key_field).\n"
             "4. Include a verbatim 4-25 word quote copied from the chunk proving this row.\n"
             "5. Leave fields absent from the chunk as null. NEVER fabricate values."
         )
 
-        def _extract_one(chunk: str) -> list[dict]:
+        chunk_errors = [0]
+
+        def _extract_one(chunk: str, depth: int = 0) -> list[dict]:
             payload = {
                 "brief": brief,
                 "table_name": table_name,
@@ -968,8 +1066,17 @@ def run_orchestrator(
                 "chunk": chunk,
             }
             try:
-                res = extract_chunk_fn(sys_prompt, payload, BULK_CHUNK_SCHEMA, 4200)
-            except Exception:
+                res = extract_chunk_fn(sys_prompt, payload, BULK_CHUNK_SCHEMA, 8192)
+            except Exception as exc:
+                if type(exc).__name__ == "BudgetLimit":
+                    raise
+                # Never silently drop dense table chunks on OutputLimit / truncation: split in half and retry!
+                if depth < 3:
+                    halves = _split_chunk_in_half(chunk)
+                    if len(halves) == 2:
+                        return _extract_one(halves[0], depth + 1) + _extract_one(halves[1], depth + 1)
+                with store_lock:
+                    chunk_errors[0] += 1
                 return []
             all_nums = model_compiler.passage_numbers(chunk)
             raw_nums = model_compiler.raw_passage_numbers(chunk)
@@ -984,10 +1091,13 @@ def run_orchestrator(
                     if fname not in allowed_col_names:
                         continue
                     data[fname] = _clean_extracted_value(f.get("value"), fname, all_nums, raw_nums)
-                key_val = data.get(key_field) or model_compiler.normalize_text(str(item.get("key") or ""))
-                if not key_val:
+                key_val = data.get(key_field)
+                if key_val is None or key_val == "":
+                    key_val = model_compiler.normalize_text(str(item.get("key") or ""))
+                if key_val is None or key_val == "":
                     continue
-                data.setdefault(key_field, key_val)
+                if key_field not in data or data[key_field] is None:
+                    data[key_field] = key_val
                 non_null_vals = [k for k, v in data.items() if v is not None and k != key_field]
                 if not non_null_vals:
                     continue
@@ -1004,18 +1114,23 @@ def run_orchestrator(
 
         chunk_results: list[list[dict]] = []
         if len(chunks) > 1:
-            with ThreadPoolExecutor(max_workers=min(5, len(chunks))) as pool:
+            with ThreadPoolExecutor(max_workers=min(8, len(chunks))) as pool:
                 chunk_results = list(pool.map(_extract_one, chunks))
         elif chunks:
             chunk_results = [_extract_one(chunks[0])]
 
-        append_id = inp.get("append_to_table")
+        append_id = str(inp.get("append_to_table") or "").strip() or None
         with store_lock:
             if append_id and append_id in table_store:
                 tid = append_id
                 tbl = table_store[tid]
+                for c in col_specs:
+                    if c["name"] not in tbl["columns"]:
+                        tbl["columns"].append(c["name"])
             else:
-                tid = f"T{len(table_store) + 1}"
+                tid = append_id if (append_id and append_id not in table_store) else f"T{len(table_store) + 1}"
+                while tid in table_store:
+                    tid = f"T{len(table_store) + 1}"
                 tbl = {"id": tid, "name": table_name, "key_field": key_field, "columns": [c["name"] for c in col_specs], "rows": {}, "order": []}
                 table_store[tid] = tbl
 
@@ -1025,7 +1140,7 @@ def run_orchestrator(
                     nk = row["norm_key"]
                     if not nk:
                         continue
-                    if nk in tbl["rows"]:
+                    if nk in tbl["rows"] and not allow_dup_keys:
                         # Merge non-null fields from later chunks for the same entity.
                         existing = tbl["rows"][nk]
                         for k, v in row["data"].items():
@@ -1035,14 +1150,22 @@ def run_orchestrator(
                     else:
                         if len(tbl["order"]) >= max_rows:
                             continue
-                        tbl["rows"][nk] = row
-                        tbl["order"].append(nk)
+                        store_key = nk
+                        if store_key in tbl["rows"]:
+                            store_key = f"{nk}#{len(tbl['order']) + 1}"
+                            row["norm_key"] = store_key
+                        tbl["rows"][store_key] = row
+                        tbl["order"].append(store_key)
                         added += 1
 
             all_ordered = [tbl["rows"][k] for k in tbl["order"]]
             sample_keys = [r["key"] for r in all_ordered[:20]]
             sample_rows = [r["data"] for r in all_ordered[:3]]
             total_rows = len(all_ordered)
+            col_fill = {
+                col: sum(1 for r in all_ordered if r["data"].get(col) is not None)
+                for col in tbl["columns"]
+            }
 
         return {
             "table_id": tid,
@@ -1052,8 +1175,189 @@ def run_orchestrator(
             "added_now": added,
             "total_rows": total_rows,
             "chunks_processed": len(chunks),
+            "chunk_errors": chunk_errors[0],
+            "column_fill": col_fill,
             "sample_keys": sample_keys,
             "sample_rows": sample_rows,
+        }
+
+    def handle_add_table_rows(inp: dict) -> dict:
+        table_id = str(inp.get("table_id") or "").strip() or None
+        table_name = str(inp.get("table_name") or "table").strip()[:80]
+        key_field = model_compiler.slugify(str(inp.get("key_field") or "entity")) or "entity"
+        allow_dup_keys = True if inp.get("allow_duplicate_keys") is None else bool(inp.get("allow_duplicate_keys"))
+        raw_rows = inp.get("rows") or []
+        if isinstance(raw_rows, str):
+            try:
+                raw_rows = json.loads(raw_rows)
+            except ValueError:
+                raw_rows = []
+        if not isinstance(raw_rows, list) or not raw_rows:
+            return {"error": "Provide a non-empty rows array."}
+
+        verified_entries = []
+        issues = []
+        for idx, item in enumerate(raw_rows):
+            if not isinstance(item, dict):
+                issues.append(f"Row {idx}: expected object.")
+                continue
+            label = model_compiler.normalize_text(str(item.get("label") or ""))[:140]
+            raw_data = item.get("data")
+            if isinstance(raw_data, str):
+                try:
+                    raw_data = json.loads(raw_data)
+                except ValueError:
+                    raw_data = {}
+            if not isinstance(raw_data, dict) or not raw_data:
+                issues.append(f"Row {idx} ({label}): empty data object.")
+                continue
+            citations = item.get("citations") or []
+            if isinstance(citations, str):
+                try:
+                    citations = json.loads(citations)
+                except ValueError:
+                    citations = []
+            if not isinstance(citations, list):
+                citations = []
+
+            valid_citations = []
+            all_cited_numbers = []
+            cited_raw_groups = []
+            cited_urls = set()
+            for cit in citations:
+                if not isinstance(cit, dict):
+                    continue
+                eid = cit.get("evidence_id")
+                quote = model_compiler.normalize_text(str(cit.get("quote") or ""))
+                if eid not in evidence_store:
+                    continue
+                meta, passage = evidence_store[eid]
+                if not model_compiler.quote_in_passage(quote, passage):
+                    continue
+                src_entry = {
+                    "url": meta["url"],
+                    "title": meta["title"],
+                    "provider": meta["provider"],
+                    "quote": quote[:240],
+                }
+                valid_citations.append((src_entry, passage, cit.get("fields") or []))
+                all_cited_numbers.extend(model_compiler.passage_numbers(passage))
+                cited_raw_groups.append(model_compiler.raw_passage_numbers(passage))
+                cited_urls.add(meta["url"])
+            # Also ground numbers from sibling fetched passages of the SAME cited document URL (e.g., Methods dose + Results table).
+            for curl in cited_urls:
+                for sib in fetched_url_eids.get(curl, ()):
+                    sib_entry = evidence_store.get(sib.get("evidence_id"))
+                    if sib_entry:
+                        all_cited_numbers.extend(model_compiler.passage_numbers(sib_entry[1]))
+                        cited_raw_groups.append(model_compiler.raw_passage_numbers(sib_entry[1]))
+
+            if not valid_citations:
+                issues.append(f"Row {idx} ({label}): no citation quote matched the cited evidence_id passage.")
+                continue
+
+            clean_data = {}
+            nulled_nums = []
+            for k, v in raw_data.items():
+                key = model_compiler.slugify(str(k)) or str(k)
+                if v is None or v == "":
+                    clean_data[key] = None
+                    continue
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    if model_compiler.number_grounded(
+                        v, all_cited_numbers, field_name=key, passage_groups=cited_raw_groups
+                    ):
+                        clean_data[key] = int(v) if float(v).is_integer() else round(float(v), 3)
+                    else:
+                        clean_data[key] = None
+                        nulled_nums.append(key)
+                elif isinstance(v, bool):
+                    clean_data[key] = v
+                elif isinstance(v, list):
+                    cleaned_items = [
+                        model_compiler.normalize_text(str(elem))[:120]
+                        for elem in v if elem is not None and str(elem).strip()
+                    ]
+                    clean_data[key] = cleaned_items if cleaned_items else None
+                else:
+                    clean_data[key] = model_compiler.normalize_text(str(v))[:360]
+
+            default_src = valid_citations[0][0]
+            field_sources = {}
+            for src_entry, _, cited_fields in valid_citations:
+                for cf in cited_fields:
+                    ck = model_compiler.slugify(str(cf)) or str(cf)
+                    if ck in clean_data and clean_data[ck] is not None:
+                        field_sources[ck] = src_entry
+            for k, v in clean_data.items():
+                if v is not None and k not in field_sources:
+                    field_sources[k] = default_src
+
+            non_null = [k for k, v in clean_data.items() if v is not None and k != "join_basis"]
+            if not non_null:
+                issues.append(f"Row {idx} ({label}): all fields were null after verification.")
+                continue
+            key_val = clean_data.get(key_field)
+            if key_val is None or key_val == "":
+                key_val = label or str(clean_data.get(non_null[0]))
+            verified_entries.append({
+                "key": str(key_val),
+                "norm_key": model_compiler.normalize_join_key(key_val) or f"row{idx}",
+                "data": clean_data,
+                "field_sources": field_sources,
+                "reference": {k: v for k, v in default_src.items() if k != "quote"},
+            })
+            if nulled_nums:
+                issues.append(f"Row {idx} ({label}): ungrounded numbers {nulled_nums} set to null.")
+
+        with store_lock:
+            if table_id and table_id in table_store:
+                tid = table_id
+                tbl = table_store[tid]
+            else:
+                tid = table_id if (table_id and table_id not in table_store) else f"T{len(table_store) + 1}"
+                while tid in table_store:
+                    tid = f"T{len(table_store) + 1}"
+                tbl = {"id": tid, "name": table_name, "key_field": key_field, "columns": [], "rows": {}, "order": []}
+                table_store[tid] = tbl
+
+            added = 0
+            for row in verified_entries:
+                for col in row["data"]:
+                    if col not in tbl["columns"]:
+                        tbl["columns"].append(col)
+                nk = row["norm_key"]
+                if nk in tbl["rows"] and not allow_dup_keys:
+                    existing = tbl["rows"][nk]
+                    for k, v in row["data"].items():
+                        if existing["data"].get(k) is None and v is not None:
+                            existing["data"][k] = v
+                            existing["field_sources"][k] = row["field_sources"][k]
+                else:
+                    store_key = nk
+                    if store_key in tbl["rows"]:
+                        store_key = f"{nk}#{len(tbl['order']) + 1}"
+                        row["norm_key"] = store_key
+                    tbl["rows"][store_key] = row
+                    tbl["order"].append(store_key)
+                    added += 1
+
+            all_ordered = [tbl["rows"][k] for k in tbl["order"]]
+            total_rows = len(all_ordered)
+            col_fill = {
+                col: sum(1 for r in all_ordered if r["data"].get(col) is not None)
+                for col in tbl["columns"]
+            }
+
+        return {
+            "table_id": tid,
+            "table_name": tbl["name"],
+            "key_field": tbl["key_field"],
+            "columns": tbl["columns"],
+            "added_now": added,
+            "total_rows": total_rows,
+            "column_fill": col_fill,
+            "issues": issues[:8],
         }
 
     def _emit_prepared_rows(candidates: list[dict], *, attach_photos: bool, photo_entity_field: str, visual_subject: str, max_emit: int) -> tuple[int, int]:
@@ -1167,7 +1471,7 @@ def run_orchestrator(
         attach_photos = bool(inp.get("attach_photos")) or bool(state["plan"] and state["plan"].get("include_images"))
         photo_entity_field = model_compiler.slugify(str(inp.get("photo_entity_field") or l_key)) or l_key
         visual_subject = str(inp.get("visual_subject") or "").strip()
-        max_emit = max(1, min(int(inp.get("max_rows") or target_rows), 1000))
+        max_emit = max(1, min(int(inp.get("max_rows") or target_rows), 10000))
 
         left_rows = [lt["rows"][k] for k in lt["order"]]
         right_rows = [rt["rows"][k] for k in rt["order"]]
@@ -1177,38 +1481,88 @@ def run_orchestrator(
         matched_right_keys: set[str] = set()
 
         if join_mode == "nearest_number":
+            try:
+                max_rel_diff = max(0.05, min(float(inp.get("max_rel_diff") or 0.40), 1.0))
+            except (TypeError, ValueError):
+                max_rel_diff = 0.40
             numeric_right = []
             for rr in right_rows:
                 rv = rr["data"].get(r_key)
-                if isinstance(rv, (int, float)) and not isinstance(rv, bool) and rv != 0:
+                if isinstance(rv, (int, float)) and not isinstance(rv, bool):
                     numeric_right.append((float(rv), rr))
+            remaining_needed = min(max_emit, max(1, target_rows - len(state["rows"])))
+            raw_mpl = inp.get("max_matches_per_left")
+            if isinstance(raw_mpl, int) and not isinstance(raw_mpl, bool):
+                max_per_left = max(1, min(raw_mpl, 10))
+            elif len(left_rows) > 0 and len(left_rows) < remaining_needed and len(numeric_right) > 1:
+                max_per_left = min(6, max(1, math.ceil(remaining_needed / len(left_rows))))
+            else:
+                max_per_left = 1
+
+            ranked_per_left: list[list[tuple[float, dict, float, dict]]] = []
             for lr in left_rows:
                 lv = lr["data"].get(l_key)
-                if not (isinstance(lv, (int, float)) and not isinstance(lv, bool) and lv != 0):
+                if not (isinstance(lv, (int, float)) and not isinstance(lv, bool)):
                     unmatched_left.append(lr["key"])
                     continue
-                best = None
+                lv_f = float(lv)
+                cands = []
                 for rv, rr in numeric_right:
-                    rel_diff = abs(float(lv) - rv) / max(abs(float(lv)), abs(rv))
-                    if rel_diff <= 0.35 and (best is None or rel_diff < best[0]):
-                        best = (rel_diff, rv, rr)
-                if not best:
+                    if lv_f == 0 and rv == 0:
+                        rel_diff = 0.0
+                    elif lv_f == 0 or rv == 0:
+                        continue
+                    else:
+                        rel_diff = abs(lv_f - rv) / max(abs(lv_f), abs(rv))
+                    if rel_diff <= max_rel_diff:
+                        cands.append((rel_diff, abs(lv_f - rv), rv, rr))
+                if not cands:
                     unmatched_left.append(lr["key"])
                     continue
-                _, rv, rr = best
-                matched_right_keys.add(rr["norm_key"])
-                merged_data = {**lr["data"]}
-                merged_fs = {**lr["field_sources"]}
-                for rk, rval in rr["data"].items():
-                    if rk not in merged_data or merged_data[rk] is None:
-                        merged_data[rk] = rval
-                        if rk in rr["field_sources"]:
-                            merged_fs[rk] = rr["field_sources"][rk]
-                merged_data["join_basis"] = f"{join_basis_note} ({l_key}: {lv} <-> {rv})"
-                refs = [lr["reference"]]
-                if rr["reference"]["url"] != lr["reference"]["url"]:
-                    refs.append(rr["reference"])
-                matched.append({"label": lr["key"], "data": merged_data, "field_sources": merged_fs, "reference": lr["reference"], "references": refs})
+                # Prefer complete right rows (0 nulls) over partial right rows so null signal columns never pollute joined rows.
+                right_cols = [c for c in rt["columns"] if c != r_key]
+                def _right_nulls(rr_obj: dict) -> int:
+                    return sum(1 for c in right_cols if rr_obj["data"].get(c) is None)
+                complete_cands = [c for c in cands if _right_nulls(c[3]) == 0]
+                pool_cands = complete_cands if complete_cands else cands
+                pool_cands.sort(key=lambda item: (_right_nulls(item[3]), item[0], item[1]))
+                picked = []
+                seen_right_vals = set()
+                for rel_diff, _, rv, rr in pool_cands:
+                    r_fp = json.dumps(
+                        {k: v for k, v in rr["data"].items() if k != r_key and v is not None},
+                        sort_keys=True,
+                    )
+                    if r_fp in seen_right_vals:
+                        continue
+                    seen_right_vals.add(r_fp)
+                    picked.append((lv, lr, rv, rr))
+                    if len(picked) >= max_per_left:
+                        break
+                if picked:
+                    ranked_per_left.append(picked)
+
+            # Interleave round-robin across rank 0, rank 1, ... so ALL unique left entities appear first!
+            for rank in range(max_per_left):
+                for picked in ranked_per_left:
+                    if rank >= len(picked):
+                        continue
+                    lv, lr, rv, rr = picked[rank]
+                    matched_right_keys.add(rr["norm_key"])
+                    merged_data = {**lr["data"]}
+                    merged_fs = {**lr["field_sources"]}
+                    for rk, rval in rr["data"].items():
+                        if rk == r_key and l_key in merged_data:
+                            continue
+                        if rk not in merged_data or merged_data[rk] is None:
+                            merged_data[rk] = rval
+                            if rk in rr["field_sources"]:
+                                merged_fs[rk] = rr["field_sources"][rk]
+                    merged_data["join_basis"] = f"{join_basis_note} ({l_key}: {lv} <-> {rv})"
+                    refs = [lr["reference"]]
+                    if rr["reference"]["url"] != lr["reference"]["url"]:
+                        refs.append(rr["reference"])
+                    matched.append({"label": lr["key"], "data": merged_data, "field_sources": merged_fs, "reference": lr["reference"], "references": refs})
         else:
             right_by_key = {}
             for rr in right_rows:
@@ -1245,15 +1599,37 @@ def run_orchestrator(
             max_emit=max_emit,
         )
         unmatched_right = [rr["key"] for rr in right_rows if rr["norm_key"] not in matched_right_keys]
-        return {
+        out = {
             "matched_rows": len(matched),
             "committed_now": committed_now,
             "photo_misses": photo_misses,
             "total_saved": len(state["rows"]),
             "remaining": max(0, target_rows - len(state["rows"])),
+            "unmatched_left_count": len(unmatched_left),
             "unmatched_left_sample": unmatched_left[:10],
             "unmatched_right_sample": unmatched_right[:10],
         }
+        if join_mode == "nearest_number":
+            unmatched_nums = [
+                float(lr["data"][l_key])
+                for lr in left_rows
+                if lr["key"] in set(unmatched_left)
+                and isinstance(lr["data"].get(l_key), (int, float))
+                and not isinstance(lr["data"].get(l_key), bool)
+            ]
+            if unmatched_nums:
+                out["unmatched_left_key_range"] = [min(unmatched_nums), max(unmatched_nums)]
+            right_nums = sorted({
+                float(rr["data"][r_key])
+                for rr in right_rows
+                if isinstance(rr["data"].get(r_key), (int, float))
+                and not isinstance(rr["data"].get(r_key), bool)
+            })
+            out["right_key_values"] = right_nums[:20]
+        if not matched:
+            out["left_key_samples"] = [lr["data"].get(l_key) for lr in left_rows[:8]]
+            out["right_key_samples"] = [rr["data"].get(r_key) for rr in right_rows[:8]]
+        return out
 
     def handle_commit_table(inp: dict) -> dict:
         tid = str(inp.get("table_id") or "")
@@ -1263,7 +1639,7 @@ def run_orchestrator(
         attach_photos = bool(inp.get("attach_photos")) or bool(state["plan"] and state["plan"].get("include_images"))
         photo_entity_field = model_compiler.slugify(str(inp.get("photo_entity_field") or tbl["key_field"])) or tbl["key_field"]
         visual_subject = str(inp.get("visual_subject") or "").strip()
-        max_emit = max(1, min(int(inp.get("max_rows") or target_rows), 1000))
+        max_emit = max(1, min(int(inp.get("max_rows") or target_rows), 10000))
         candidates = [
             {
                 "label": r["key"],
@@ -1335,6 +1711,8 @@ def run_orchestrator(
                 result = handle_keenable_fetch(inp)
             elif name == "extract_bulk_from_url":
                 result = handle_extract_bulk_from_url(inp)
+            elif name == "add_table_rows":
+                result = handle_add_table_rows(inp)
             elif name == "join_and_commit_tables":
                 result = handle_join_and_commit_tables(inp)
             elif name == "commit_table":
@@ -1348,9 +1726,42 @@ def run_orchestrator(
                 if "accepted_now" in result:
                     emit("validation_batch", accepted=result["accepted_now"], total=result["total_saved"])
             elif name == "finish_dataset":
-                state["summary"] = (inp.get("summary") or "").strip()
-                result = {"ok": True, "total_saved": len(state["rows"])}
-                finished = True
+                # Prevent premature surrender on large/model requests while turns & working tables remain!
+                min_acceptable = (
+                    min(target_rows, max(15, min(target_rows // 2, 400)))
+                    if target_rows >= 50
+                    else min(target_rows, max(12, target_rows // 2))
+                )
+                early_quit = (
+                    target_rows >= 20
+                    and len(state["rows"]) < min_acceptable
+                    and turn < max_turns - 2
+                    and state["finish_rejects"] < 2
+                )
+                if early_quit:
+                    state["finish_rejects"] += 1
+                    tbl_diag = {tid: len(tbl["order"]) for tid, tbl in table_store.items()}
+                    result = {
+                        "ok": False,
+                        "working_tables": tbl_diag,
+                        "searches_used": state["search_count"],
+                        "reason": (
+                            f"Too early to finish: only {len(state['rows'])}/{target_rows} rows saved after "
+                            f"{state['search_count']} search(es) (working tables: {tbl_diag}). "
+                            "You still have turns and budget left—scale up BOTH sides before finishing! "
+                            "(1) Run fresh searches for larger comprehensive databases/charts (200-500+ entries) and stack "
+                            "them into T1 via extract_bulk_from_url(..., append_to_table='T1'); "
+                            "(2) Search for empirical/clinical trials covering the UNMATCHED bridge-variable ranges "
+                            "(e.g., low/medium/high doses or missing bands) and append their arms/timepoints into T2 via "
+                            "keenable_fetch + add_table_rows(table_id='T2', allow_duplicate_keys=true); "
+                            "(3) Call join_and_commit_tables(left_table='T1', right_table='T2', ...) again—deduplication "
+                            "automatically keeps your existing rows and appends all newly matched rows!"
+                        ),
+                    }
+                else:
+                    state["summary"] = (inp.get("summary") or "").strip()
+                    result = {"ok": True, "total_saved": len(state["rows"])}
+                    finished = True
             else:
                 result = {"error": f"Unknown tool: {name}"}
 

@@ -112,9 +112,6 @@ export function createDatasetShop({jsonRequest, formatPrice, formatBytes, render
     products.replaceChildren(element('p', 'Loading dataset releases…', 'muted'));
     try {
       const data = await jsonRequest('/shop/catalog');
-      const mode = document.querySelector('#shop-mode');
-      mode.textContent = data.mode === 'test' ? 'Creem test mode' : 'Creem checkout';
-      mode.hidden = false;
       const storefront = document.querySelector('#shop-storefront');
       if (data.storefront) {
         storefront.href = data.storefront;
