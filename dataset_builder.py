@@ -2209,7 +2209,8 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
                     records, references, atlas_snapshot = atlas_recipes.materialize(recipe, stimulus)
                     source_stats.see(*(ref["url"] for ref in references))
                     saved_sources.update({(ref["url"], None): ref for ref in references})
-                    emit("atlas", join=atlas_snapshot["join"], available=len(records))
+                    emit("atlas", join=atlas_snapshot["join"], available=len(records),
+                         source_urls=[ref["url"] for ref in references])
                     rows_are_tabular = True
                     candidates = []
                     for entry in records[:count]:

@@ -66,10 +66,9 @@ export function setupFrontPage(brief) {
   function paint() {
     const value = Number(angle.value);
     canvas.hidden = !value;
-    poster.style.visibility = value ? 'hidden' : '';
     if (!value || !sample) return;
     const context = canvas.getContext('2d');
-    if (!context) { canvas.hidden = true; poster.style.visibility = ''; angleLabel.hidden = true; return; }
+    if (!context) { canvas.hidden = true; angleLabel.hidden = true; return; }
     const width = Math.min(750, Math.max(220, Math.round(poster.getBoundingClientRect().width)));
     canvas.width = width;
     canvas.height = Math.round(width * 650 / 1220);

@@ -9,7 +9,7 @@ export function renderTide(width, height, samples, angle = 0) {
   const pixels = new Uint8ClampedArray(width * height * 4);
   const xTilt = .23 + angle * .12;
   const last = samples.length - 1;
-  const spread = .77;
+  const spread = Math.min(.77, 1 - xTilt);
   let noise = 7743;
   function grain() {
     noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0;

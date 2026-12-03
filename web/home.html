@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f0">
+  <meta name="description" content="Build a dataset from a question. Join sources, inspect the evidence and export the rows you need.">
+  <title>Derive · Build your next dataset</title>
+  <script>
+    // Keep saved workspace links and checkout returns working at their original URLs.
+    const params = new URLSearchParams(location.search);
+    if (['#brief', '#build', '#trace', '#dataset', '#shop'].includes(location.hash) ||
+        ['build_id', 'shop_item', 'creem_order'].some(key => params.has(key))) {
+      location.replace('/console' + location.search + location.hash);
+    }
+  </script>
+  <link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/front-page.css">
+</head>
+<body class="cover-page">
+  <header class="cover-mast">
+    <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Derive</span>
+  </header>
+  <main class="cover-content">
+    <div class="cover-copy">
+      <h1>Build your<br><em>next dataset.</em></h1>
+      <p>Join sources, check the evidence and export the rows you need.</p>
+      <a class="enter-console" href="/console">Enter console <span aria-hidden="true">→</span></a>
+    </div>
+    <figure class="cover-art">
+      <div class="cover-meta"><span>NOAA CO-OPS</span><time datetime="2022-06-01">01 Jun 2022</time></div>
+      <img src="/tide-print.webp" width="1220" height="650" alt="A folded surface follows the two daily tide peaks at The Battery. The front and back edges show observed and predicted water levels.">
+      <figcaption>
+        <span>New York Harbor tides</span>
+        <small>240 paired readings · 6-minute intervals</small>
+      </figcaption>
+    </figure>
+  </main>
+</body>
+</html>

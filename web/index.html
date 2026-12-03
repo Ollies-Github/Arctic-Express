@@ -14,7 +14,7 @@
 <body>
   <header class="masthead">
     <div class="topbar">
-      <a class="brand" href="#brief" aria-label="Derive home"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
+      <a class="brand" href="/" aria-label="Derive home"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
       <nav class="step-nav" aria-label="Dataset workflow">
         <a href="#brief" data-view="brief" aria-current="step">Workspace</a>
         <a href="#trace" data-view="trace">Build log</a>
@@ -49,8 +49,8 @@
       <section class="workflow-step" id="brief-view" aria-labelledby="brief-heading">
         <div class="brief-hero">
           <div class="brief-desk">
-            <h1 id="brief-heading" tabindex="-1">What data<br><em>do you need?</em></h1>
-            <p class="brief-intro">Describe the rows you need. Derive combines sources into a dataset you can inspect, refine and export.</p>
+            <h1 id="brief-heading" tabindex="-1">Build a<br><em>dataset.</em></h1>
+            <p class="brief-intro">Describe the records you need, including any sources, dates or labels.</p>
             <form class="composer" id="build-form">
               <div class="field">
                 <label for="dataset-brief">Your dataset brief</label>
@@ -115,7 +115,7 @@
             </button>
             <button type="button" class="starter" data-brief="Join Haxby fMRI volumes with stimulus events">
               <span class="sample-stamp stamp-mri" aria-hidden="true"></span>
-              <span class="starter-copy"><strong>Labelled brain scans</strong><small>fMRI volumes × stimulus events</small></span><span class="starter-arrow" aria-hidden="true">↗</span>
+              <span class="starter-copy"><strong>Brain stimulus timing</strong><small>fMRI volumes × stimulus events</small></span><span class="starter-arrow" aria-hidden="true">↗</span>
             </button>
             <button type="button" class="starter" data-brief="Join Alabama air quality with asthma prevalence in 2022">
               <span class="sample-stamp stamp-air" aria-hidden="true"></span>
@@ -127,13 +127,13 @@
 
       <section class="workflow-step" id="trace-view" aria-labelledby="trace-heading" hidden>
         <div class="workflow-heading">
-          <h1 id="trace-heading" tabindex="-1">Build</h1>
+          <h1 id="trace-heading" tabindex="-1">Build log</h1>
           <p class="run-brief" id="run-brief">Sources and validation activity appear here.</p>
           <span id="status" class="status" aria-live="polite">Ready</span>
         </div>
         <div class="workspace-panel empty-stage" id="trace-empty">
-          <p>Run a build to see its stages and sources.</p>
-          <a class="button secondary" href="#brief">Open plan</a>
+          <div><h2>Trace a five-row build</h2><p>Join saved fMRI volumes to stimulus events, then open a stage to inspect its evidence.</p></div>
+          <button type="button" class="button primary" id="trace-example">Run fMRI example</button>
         </div>
         <div class="workflow-body stage-content" id="trace-details" hidden>
           <dl class="metrics trace-metrics" aria-label="Build metrics">
@@ -155,6 +155,10 @@
             </section>
           </div>
           <div class="build-actions">
+            <details class="usage-panel" id="usage-panel" hidden>
+              <summary>Token usage and estimated cost</summary>
+              <dl class="run-usage" id="usage"></dl>
+            </details>
             <a class="button secondary" id="inspect-dataset" href="#dataset" hidden>View dataset</a>
           </div>
         </div>

@@ -24,44 +24,20 @@ const shortTitles = {
   'Write dataset and manifest': 'Files written',
   'Quote calculated': 'Quote ready',
 };
-const height = branch => branch?.height ?? 0;
-
-function branchFor(stage, left = null, right = null) {
-  return {stage, left, right, height: 1 + Math.max(height(left), height(right))};
-}
-
-function rotateLeft({stage, left, right}) {
-  return branchFor(right.stage, branchFor(stage, left, right.left), right.right);
-}
-
-function rotateRight({stage, left, right}) {
-  return branchFor(left.stage, left.left, branchFor(stage, left.right, right));
-}
-
-function insert(branch, stage) {
-  if (!branch) return branchFor(stage);
-  let {left, right} = branch;
-  if (stage.key < branch.stage.key) left = insert(left, stage);
-  else right = insert(right, stage);
-  const balance = height(left) - height(right);
-  if (balance > 1) {
-    if (height(left.right) > height(left.left)) left = rotateLeft(left);
-    return rotateRight(branchFor(branch.stage, left, right));
-  }
-  if (balance < -1) {
-    if (height(right.left) > height(right.right)) right = rotateRight(right);
-    return rotateLeft(branchFor(branch.stage, left, right));
-  }
-  return branchFor(branch.stage, left, right);
-}
-
+// Keep each observed stage in its place as asynchronous tool events arrive.
 export function observedTree(observed) {
-  let tree = null;
-  for (const id of observed.keys()) {
-    const stage = stageById.get(id);
-    if (stage) tree = insert(tree, stage);
+  function branch(id, left, right) {
+    return {stage: stageById.get(id), left, right, leaves: Math.max(1, (left?.leaves || 0) + (right?.leaves || 0))};
   }
-  return tree;
+  function chain(id, next = null) {
+    return observed.has(id) ? branch(id, null, next) : next;
+  }
+  const delivery = chain('export', chain('payment'));
+  const validated = chain('verify', delivery);
+  const compiled = observed.has('compile')
+    ? branch('compile', chain('read'), validated)
+    : chain('read', validated);
+  return observed.has('discover') ? branch('discover', chain('plan'), compiled) : chain('plan', compiled);
 }
 
 function element(tag, label, name) {
@@ -205,6 +181,8 @@ export function createBuildTree({container, size}) {
     item.append(nodeFor(stage).card);
     if (left || right) {
       const children = element('ol', '', 'bst-children');
+      children.style.gridTemplateColumns = left && right
+        ? `minmax(0, ${left.leaves}fr) minmax(0, ${right.leaves}fr)` : 'minmax(0, 1fr)';
       if (left) children.append(renderBranch(left, 'left'));
       if (right) children.append(renderBranch(right, 'right'));
       item.append(children);

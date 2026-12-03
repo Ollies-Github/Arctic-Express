@@ -151,6 +151,27 @@ function renderMetrics({rows, rejected_rows, keenable_usage}) {
   tree.setProviderUsage(keenable_usage);
 }
 
+const costUSD = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
+
+function renderUsage({claude_usage: tokens, estimated_api_costs_usd: costs}) {
+  const panel = byId('usage-panel');
+  panel.hidden = !tokens && !costs;
+  if (panel.hidden) return;
+  const list = byId('usage');
+  list.replaceChildren();
+  const costsLabel = value => value !== null && value !== undefined && Number.isFinite(Number(value))
+    ? costUSD.format(Number(value)) : 'Unreported';
+  for (const [label, value] of [
+    ['Model input', tokens?.input_tokens], ['Model output', tokens?.output_tokens],
+    ['Model estimate', costsLabel(costs?.claude)], ['Keenable estimate', costsLabel(costs?.keenable)],
+  ]) {
+    const row = element('div');
+    const display = typeof value === 'number' ? `${numbers.format(value)} tokens` : value ?? 'Unreported';
+    row.append(element('dt', label), element('dd', display));
+    list.append(row);
+  }
+}
+
 async function jsonRequest(path, body) {
   const options = body === undefined ? undefined : {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
@@ -339,6 +360,7 @@ function inspectBuild(build, {live = false} = {}) {
     detail: `${numbers.format(build.rows)} records. This export predates the recorded build trace.`}, false);
   attachDelivery(build);
   renderMetrics(build);
+  renderUsage(build);
   renderExport(build);
   const partial = build.rows < build.requested_rows;
   setStatus(partial ? 'Partial result' : build.unlocked ? 'Unlocked' : 'Complete', partial ? 'partial' : 'success');
@@ -352,6 +374,7 @@ function resetWorkspace() {
   activeSessionId = null;
   logEntries = [];
   brief.value = '';
+  brief.dispatchEvent(new Event('input'));
   byId('brief-context').hidden = true;
   byId('new-build').hidden = true;
   byId('run-brief').textContent = 'Sources and validation activity appear here.';
@@ -359,6 +382,7 @@ function resetWorkspace() {
   setStatus('Ready');
   tree.reset();
   renderMetrics({});
+  renderUsage({});
   renderExport(null);
   drawHistory();
 }
@@ -366,7 +390,7 @@ function resetWorkspace() {
 function newBuild() {
   if (running) return;
   resetWorkspace();
-  history.replaceState({}, '', '/#brief');
+  history.replaceState({}, '', '/console#brief');
   showView('brief');
   sessionsDialog.close();
   brief.focus();
@@ -391,7 +415,7 @@ async function persistSession() {
 async function openSession(session) {
   const build = session.build_id ? await jsonRequest(`/builds/${session.build_id}`) : null;
   resetWorkspace();
-  history.replaceState({}, '', '/#brief');
+  history.replaceState({}, '', '/console#brief');
   activeSessionId = session.id || null;
   logEntries = session.messages || [];
   drawHistory();
@@ -518,7 +542,7 @@ async function completeCheckout(token, target, kind = 'export') {
         const id = order.build_id;
         if (!running && id && (!buildId || buildId === id)) {
           inspectBuild(await jsonRequest('/builds/' + id), {live: Boolean(currentBuild)});
-          history.replaceState({}, '', '/?build_id=' + encodeURIComponent(id) + '#dataset');
+          history.replaceState({}, '', '/console?build_id=' + encodeURIComponent(id) + '#dataset');
           showView('dataset');
         }
         return;
@@ -600,6 +624,7 @@ form.addEventListener('submit', async event => {
   renderExport(null);
   byId('run-brief').textContent = message;
   setStatus('Running', 'active');
+  renderUsage({});
   showNotice('run-notice', '');
   showNotice('session-notice', '');
   showView('trace', {focus: true, changeAddress: true});
@@ -625,7 +650,10 @@ form.addEventListener('submit', async event => {
       if (event.event === 'model_plan') tree.setPlan(event.plan);
       if (event.event === 'row' || event.event === 'row_locked') accepted += 1;
       if (event.event === 'row_rejected') rejected += 1;
-      if (event.event === 'usage') usage = event;
+      if (event.event === 'usage') {
+        usage = event;
+        renderUsage(event);
+      }
       if (event.event === 'complete') completion = event.manifest;
       if (event.event === 'error') failure = event.message;
       if (['catalog', 'dataset_target'].includes(event.event) && event.requested) rowsInput.value = event.requested;
@@ -636,6 +664,7 @@ form.addEventListener('submit', async event => {
     tree.finish('complete');
     appendHistory('response', `Exported ${numbers.format(completion.rows)} records.`);
     brief.value = '';
+    brief.dispatchEvent(new Event('input'));
     if (currentView === 'trace' && [document.body, byId('trace-heading')].includes(document.activeElement)) {
       showView('dataset', {focus: true, changeAddress: 'replace'});
     }
@@ -656,6 +685,14 @@ form.addEventListener('submit', async event => {
 });
 
 byId('new-build').addEventListener('click', newBuild);
+byId('trace-example').addEventListener('click', () => {
+  if (running) return;
+  const starter = document.querySelector('.starter[data-brief*="Haxby"]');
+  brief.value = starter.dataset.brief;
+  brief.dispatchEvent(new Event('input'));
+  rowsInput.value = '5';
+  form.requestSubmit();
+});
 byId('refine').addEventListener('click', () => {
   showView('brief', {changeAddress: true});
   brief.focus({preventScroll: true});

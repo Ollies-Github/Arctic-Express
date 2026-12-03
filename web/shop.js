@@ -144,7 +144,7 @@ export function createDatasetShop({jsonRequest, formatPrice, formatBytes, render
           showNotice(`${title} purchased. The download is available through your Creem receipt and customer portal.`, 'success');
           sessionStorage.removeItem('derive-shop-order');
           pending = null;
-          if (new URLSearchParams(location.search).has('shop_item')) history.replaceState({}, '', '/#shop');
+          if (new URLSearchParams(location.search).has('shop_item')) history.replaceState({}, '', '/console#shop');
           return;
         }
         if (verified.status === 'expired' || verified.status === 'price_mismatch') {

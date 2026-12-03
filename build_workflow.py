@@ -134,6 +134,15 @@ def workflow_step(event, info):
 
 
 def workflow_steps(event, info):
+    if event == "atlas" and info.get("source_urls"):
+        sources = []
+        for url in dict.fromkeys(info["source_urls"]):
+            address = urlsplit(url)
+            if address.scheme == "https" and address.hostname:
+                sources.append(step("read", address.hostname, link=url))
+        if sources:
+            return [step("read", "Read the pinned snapshot", "Original source files for this join.", children=sources),
+                    workflow_step(event, info)]
     if event == "orchestrator_tools":
         return [step(TOOL_PHASES[name][0], TOOL_PHASES[name][1], f"Compiler pass {info['turn']}.", state="active")
                 for name in dict.fromkeys(info["tools"]) if name in TOOL_PHASES]

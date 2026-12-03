@@ -22,7 +22,9 @@ creem_billing.load_dotenv()
 ACTIVE_BUILD = Lock()
 SESSIONS_LOCK = Lock()
 ASSETS = {
-    "/": ("index.html", "text/html; charset=utf-8"),
+    "/": ("home.html", "text/html; charset=utf-8"),
+    "/console": ("index.html", "text/html; charset=utf-8"),
+    "/console/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/front-page.css": ("front-page.css", "text/css; charset=utf-8"),
