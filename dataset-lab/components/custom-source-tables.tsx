@@ -13,7 +13,8 @@ export function SourceTableEditor({
   change: (t: SourceTable) => void;
 }) {
   const [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [pasteOpen, setPasteOpen] = useState(!table.csv);
   let columns: string[] = [];
   try {
     columns = readTable(table.csv).header;
@@ -101,7 +102,7 @@ export function SourceTableEditor({
           />
         </label>
       </div>
-      <details open={!table.csv}>
+      <details open={pasteOpen} onToggle={(e) => setPasteOpen(e.currentTarget.open)}>
         <summary>Paste CSV rows</summary>
         <label className="srText">{side} CSV rows</label>
         <textarea

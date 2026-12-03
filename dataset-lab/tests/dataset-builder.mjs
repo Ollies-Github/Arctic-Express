@@ -14,6 +14,7 @@ test("cross-source editions and their checkout receipts", async () => {
     for (const name of [
       "builder-schema",
       "builder-brief",
+      "museum-join",
       "cohort-rules",
       "builder-csv",
       "builder-comparisons",
@@ -30,7 +31,7 @@ test("cross-source editions and their checkout receipts", async () => {
       }).outputText;
       await writeFile(join(dir, name + ".js"), js);
     }
-    for (const name of ["recipe-inputs-v1", "stimuli-v1", "sources"])
+    for (const name of ["recipe-inputs-v1", "stimuli-v1", "sources", "museum-sample"])
       await copyFile(join(root, name + ".json"), join(dir, name + ".json"));
     const require = createRequire(join(dir, "check.cjs"));
     const { defaults } = require("./builder-schema"),
@@ -44,6 +45,23 @@ test("cross-source editions and their checkout receipts", async () => {
     assert.equal(await digest(JSON.stringify(example) + "\n"), exampleSha);
     assert.equal(example.records.length, 9);
     assert.equal(example.sources.length, 3);
+    const { museumRecipe, museumRows, joinedMuseumCsv } = require("./museum-join");
+    const { readTable } = require("./builder-csv");
+    const { restoreDraft } = require("./builder-schema");
+    const unfinished = defaults("custom");
+    unfinished.external = [
+      { csv: "code,stock\nA,7", url: "https://", key: "code", field: "stock" },
+      { csv: "", url: "", key: "", field: "" },
+    ];
+    assert.deepEqual(restoreDraft(unfinished), unfinished);
+    assert.throws(() => buildEdition(restoreDraft(unfinished)));
+    assert.deepEqual(restoreDraft(defaults("custom")), defaults("custom"));
+    const museumEdition = buildEdition(museumRecipe());
+    assert.equal(museumEdition.matchedCount, 5);
+    assert.deepEqual(museumEdition.included.map((r) => [r.base.left_value, r.base.right_value]),
+      museumRows.map((r) => [r.title, r.artist]));
+    assert.deepEqual(readTable(joinedMuseumCsv()).rows[3],
+      ["364", "Parc de la Villette project, Paris, France", "6953", "Zaha Hadid"]);
     const questions = new Set();
     for (const measure of ["CASTHMA", "DIABETES", "COPD"]) {
       const recipe = defaults("county");

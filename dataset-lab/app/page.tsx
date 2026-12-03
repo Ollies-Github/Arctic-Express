@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from "react";
 import atlas from "../lib/atlas.json";
 import sources from "../lib/sources.json";
 import {LabNavigation} from "../components/lab-navigation";
+import { MuseumInspector, MuseumRecords } from "../components/museum-workspace";
+import { museumRows } from "../lib/museum-join";
 import {VolumeInspector} from "../components/volume-inspector";
 import {CollectionInspector} from "../components/collection-inspector";
 import {nearestSlice} from "../lib/image-match";
@@ -30,10 +32,12 @@ export default function Home(){
   const [plan,setPlan]=useState<Plan|null>(null),[run,setRun]=useState<Run|null>(null);
   const [batch,setBatch]=useState<Collection|null>(null),[selected,setSelected]=useState<string[]>([]),[research,setResearch]=useState(false);
   const [custom,setCustom]=useState(false);
+  const [museumActive,setMuseumActive]=useState(true);
+  const [workId,setWorkId]=useState(museumRows[0].objectId);
   const [editing,setEditing]=useState(false);
   const lock=useRef(false),input=useRef<HTMLTextAreaElement>(null);
   const file=useRef<HTMLInputElement>(null),log=useRef<HTMLDivElement>(null);
-  useEffect(()=>{try{const v=JSON.parse(sessionStorage.getItem("atlas-test-v1")||"null");if(v && Object.hasOwn(titles,v.topic)){T(v.topic);F(choices[v.topic as Topic].includes(v.filter)?v.filter:"all");C(Array.isArray(v.chat)?v.chat:[]);I(Number.isInteger(v.view)&&v.view>=0&&v.view<121?v.view:19);K(v.cost||defaults);if(v.vols)V(v.vols);O(v.origin||"Saved publisher snapshot");setPlan(v.plan||null);setBatch(v.batch||null);setResearch(Boolean(v.research&&v.batch));setSelected(v.selected||[]);if(v.run)setRun(v.run.status==="running"?{...v.run,status:"interrupted",note:"This page was reloaded before the result arrived."}:v.run)}}catch{}
+  useEffect(()=>{try{const v=JSON.parse(sessionStorage.getItem("atlas-test-v1")||"null");if(v && Object.hasOwn(titles,v.topic)){setMuseumActive(v.museumActive === true);if(museumRows.some(w=>w.objectId===v.workId))setWorkId(v.workId);T(v.topic);F(choices[v.topic as Topic].includes(v.filter)?v.filter:"all");C(Array.isArray(v.chat)?v.chat:[]);I(Number.isInteger(v.view)&&v.view>=0&&v.view<121?v.view:19);K(v.cost||defaults);if(v.vols)V(v.vols);O(v.origin||"Saved publisher snapshot");setPlan(v.plan||null);setBatch(v.batch||null);setResearch(Boolean(v.research&&v.batch));setSelected(v.selected||[]);if(v.run)setRun(v.run.status==="running"?{...v.run,status:"interrupted",note:"This page was reloaded before the result arrived."}:v.run)}}catch{}
     const url = new URL(window.location.href);
     const brief = url.searchParams.get("brief")?.trim().slice(0,620);
     if (brief) {
@@ -42,10 +46,10 @@ export default function Home(){
       url.searchParams.delete("brief");history.replaceState(null,"",url);
     }
     Y(true)},[]);
-  useEffect(()=>{if(ready){try{sessionStorage.setItem("atlas-test-v1",JSON.stringify({topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected}));}catch{/* The session can continue when browser storage is full. */}}if(log.current)log.current.scrollTop=log.current.scrollHeight},[ready,topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected]);
+  useEffect(()=>{if(ready){try{sessionStorage.setItem("atlas-test-v1",JSON.stringify({museumActive,workId,topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected}));}catch{/* The session can continue when browser storage is full. */}}if(log.current)log.current.scrollTop=log.current.scrollHeight},[ready,museumActive,workId,topic,filter,chat,view,cost,vols,origin,plan,run,batch,research,selected]);
   const rows=topic==="fmri"?vols.filter(r=>filter==="all"||(filter==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===filter))):topic==="county"?atlas.county.filter(r=>filter==="all"||r.days_with_aqi===365):atlas.rail.filter(r=>filter==="all"||r.delay_seconds>900);
   function message(role:string,text:string){C(v=>[...v,{role,text}].slice(-30))}
-  function select(t:Topic,f="all"){K(defaults);setCustom(false);T(t);F(f);setResearch(false);N("");if(t==="fmri"&&f!=="all"){const i=vols.findIndex(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f));if(i>=0)I(i)}}
+  function select(t:Topic,f="all"){setMuseumActive(false);K(defaults);setCustom(false);T(t);F(f);setResearch(false);N("");if(t==="fmri"&&f!=="all"){const i=vols.findIndex(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f));if(i>=0)I(i)}}
   function reject(){
     if(!plan)return;
     const note="Request dismissed before any provider call.";
@@ -122,7 +126,7 @@ export default function Home(){
     }
     if(/^(?:what did (?:it|this) cost|show (?:api )?usage|show receipt|(?:show )?token usage(?: and cost)?|how many tokens(?: did (?:it|this) use)?)$/.test(s)){message("Lab",cost);return}
     if(/^(refresh( the)? (fmri|mri)( join)?|rebuild the join)$/.test(s)){setPlan(proposal(text));return}
-    if(/^(show all|reset filter|all rows)$/.test(s)){select(topic);message("Lab","Showing every row in "+titles[topic]+".");return}
+    if(/^(show all|reset filter|all rows)$/.test(s)){if(museumActive&&!research){message("Lab","Showing all five architectural works in the MoMA sample.");return}select(topic);message("Lab","Showing every row in "+titles[topic]+".");return}
     const label=s.match(/^(?:show |keep |find )?(?:only |just )?(faces?|cats?|houses?|bottles?|chairs?|shoes?|scissors|scrambledpix|unannotated)(?: volumes?)?$/)?.[1];
     if(label){const f=label==="scissors"?label:label.replace(/s$/,"");select("fmri",f);message("Lab","Selected "+vols.filter(r=>f==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===f)).length+" volume windows for "+f+".");return}
     if(s==="only full-year coverage" || s==="only over 15 minutes late"){const county=s.includes("year");select(county?"county":"rail",county?"365 days":"over 15 min");message("Lab",county?"Kept counties with 365 days of AQI observations.":"Kept measured arrival delays strictly above 900 seconds.");return}
@@ -137,18 +141,24 @@ export default function Home(){
   function download(){saveJson(topic+"-report.json",{collection:titles[topic],filter,source_state:topic==="fmri"?origin:"Saved publisher snapshot",sources:sources[topic],rows})}
   const pendingPlan=plan||(run?.status==="running"?run.plan:null);
   const exploring=pendingPlan?.kind==="refresh"?null:pendingPlan;
-  const showScan=!exploring&&!research&&topic==="fmri";
+  const showMuseum=museumActive && !pendingPlan && !research;
+  const showScan=!showMuseum&&!exploring&&!research&&topic==="fmri";
   const activeVolume=vols[view]??vols[0];
   const volumeRows=topic==="fmri"?vols.filter(r=>filter==="all"||(filter==="unannotated"?!r.events.length:r.events.some(e=>e.stimulus===filter))):[];
   const observations=topic==="rail"?atlas.rail.filter(r=>filter==="all"||r.delay_seconds>900).map(r=>({id:r.id,name:r.id,value:r.delay_seconds/60,label:(r.delay_seconds/60).toFixed(1)+" min",href:r.source})):
     topic==="county"?atlas.county.filter(r=>filter==="all"||r.days_with_aqi===365).map(r=>({id:r.id,name:r.anchor,value:r.value,label:r.value.toFixed(1)+"%",href:r.source})):[];
   const examples=[
+    {label:"Find ocean data", ask:"Find public datasets of hourly ocean temperature by buoy station"},
     {label:"Label MRI scans", ask:"Give me labelled fMRI data for face stimuli"},
     {label:"Find image data", ask:"Make a dataset on brown cats"},
     {label:"Route insurance claims", ask:"Classify Indonesian insurance claims"},
   ];
   function openCollection(t:Topic){
     setPlan(null);setRun(null);setEditing(false);Q("");select(t);
+  }
+  function openMuseum(){
+    setPlan(null);setRun(null);setEditing(false);Q("");setCustom(false);setResearch(false);
+    setMuseumActive(true);K(defaults);
   }
   function showCandidates(){setCustom(false);setPlan(null);setRun(null);setEditing(false);Q("");setResearch(true);if(batch)K(batch.receipt);}
   return <main className="lab workspace"><LabNavigation active="workspace"/>
@@ -160,8 +170,7 @@ export default function Home(){
           <div className="deskWork">
             <div className="deskIntro"><p className="eyebrow"><span className="sectionMark" aria-hidden="true"/>Dataset workspace</p>
               <h1>What dataset<br/> do you need?</h1>
-              <p>Describe the records and labels. Review the sources, then export the rows you choose. <a className="workspaceShopLink" href="/shop">Browse the dataset shop →</a></p>
-              <a className="workspaceShopLink" href="/releases/retinal-scans">Explore retinal scans →</a>
+              <p className="workspaceDeck">Describe what one row should contain, or join two CSV files you already have. Inspect the matches and their sources.</p>
             </div>
             {chat.length>0&&<div className="log" ref={log} aria-live="polite">{chat.map((m,i)=><div key={i}><strong>{m.role==="You"?"You":"Dataset Lab"}</strong><span>{m.text}</span></div>)}</div>}
             {plan&&<PlanReview plan={plan} onChange={kind=>setPlan({...plan,kind})} approve={approve} reject={reject} revise={revise}/>}
@@ -170,16 +179,17 @@ export default function Home(){
               <label htmlFor="question">{plan?"Change this request":"Dataset brief"}</label>
               <textarea ref={input} id="question" maxLength={620} rows={2} value={query} onChange={e=>Q(e.target.value)}
                 onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();void ask(query);}}}
-                placeholder={plan?"Change the source, subject or labels…":"e.g. Give me labelled fMRI windows for face stimuli"}/>
+                placeholder={plan?"Change the source, subject or labels…":"e.g. Find hourly sea temperatures and the stations that measured them"}/>
               <div className="composeActions"><span>{plan?"Ready for your review":busy?"A run is in progress":"You approve each run"}</span>
                 <button className="primary" disabled={busy||!query.trim()}>{busy?"Working…":plan?"Update request":"Review request"}</button></div>
             </form>
+            <nav className="workspacePaths" aria-label="Dataset starting points"><a href="/builder?pair=custom">Join my own CSV files</a><a href="/shop">Browse datasets</a></nav>
             {!plan&&<div className="exampleList">{examples.map(x=><button key={x.label} disabled={busy} onClick={()=>void ask(x.ask)}>{x.label}</button>)}</div>}
             {!plan&&<details className="moreActions"><summary>More workspace actions</summary><div className="chips">
-              {[actions[topic],"Refresh fMRI join","Find YC companies that produce labelled robotics data","What did it cost?"].map(q=><button type="button" key={q} disabled={busy} onClick={()=>void ask(q)}>{q}</button>)}
+              {[...(showMuseum?[]:[actions[topic]]),"Refresh fMRI join","Find YC companies that produce labelled robotics data","What did it cost?"].map(q=><button type="button" key={q} disabled={busy} onClick={()=>void ask(q)}>{q}</button>)}
             </div></details>}
           </div>
-          {showScan?<section className="viewer scanner" aria-label="Volume inspector">
+          {showMuseum?<MuseumInspector selected={workId} choose={setWorkId}/>:showScan?<section className="viewer scanner" aria-label="Volume inspector">
             <div className="viewerHeading"><div><p className="eyebrow">OpenNeuro · Haxby run 01</p><h2>Volume inspector</h2></div><i className="stackMark" aria-hidden="true"/></div>
             <VolumeInspector index={view} id={activeVolume.id} start={activeVolume.anchor} stimulus={activeVolume.value}/>
             <div className="scrubber"><label htmlFor="volume-range">Volume <b>{activeVolume.id.slice(4)}</b></label><span>{volumeRows.length} {filter==="all"?"in run":"matching"}</span>
@@ -197,19 +207,19 @@ export default function Home(){
               batch&&<div className="sourceScope"><h3>{selected.length}<span> / {batch.assets.length}</span></h3><p>Source records selected for export</p><small>Request</small><p>{batch.title}</p><a className="lightLink" href="#collection-records">Review the candidates</a></div>}
           </section>:<CollectionInspector rail={topic==="rail"} observations={observations}/>}
         </div>
-        <div className="operationReceipt"><span>Latest operation</span><p>{cost}</p><a href={releasePage+"#usage"}>MRI build receipt</a></div>
+        <div className="operationReceipt"><span>Latest operation</span><p>{cost}</p>{!museumActive&&!research&&!exploring&&topic==="fmri"&&<a href={releasePage+"#usage"}>MRI build receipt</a>}</div>
         <div className="collectionHeading"><div><p className="eyebrow">Saved collections</p><h2>Collection records</h2></div>
-          <div className="collectionTabs" role="group" aria-label="Collections">{(Object.keys(titles) as Topic[]).map(t=><button type="button" key={t} aria-pressed={!exploring&&!research&&t===topic} onClick={()=>openCollection(t)} disabled={busy}>{t==="fmri"?"fMRI":t==="rail"?"Rail arrivals":"Air quality"}<span>{atlas[t].length}</span></button>)}
+          <div className="collectionTabs" role="group" aria-label="Collections"><button type="button" aria-pressed={showMuseum} disabled={busy} onClick={openMuseum}>Museum art<span>{museumRows.length}</span></button>{(Object.keys(titles) as Topic[]).map(t=><button type="button" key={t} aria-pressed={!showMuseum&&!exploring&&!research&&t===topic} onClick={()=>openCollection(t)} disabled={busy}>{t==="fmri"?"fMRI":t==="rail"?"Rail arrivals":"Air quality"}<span>{atlas[t].length}</span></button>)}
           {batch&&<button type="button" aria-pressed={research&&!exploring} disabled={busy} onClick={showCandidates}>Latest search</button>}</div>
         </div>
-        {exploring?<div className="emptyCollection">Review the proposed run to collect candidate records.</div>:research&&batch?<CandidateReview batch={batch} selected={selected} choose={url=>setSelected(prev=>prev.includes(url)?prev.filter(u=>u!==url):[...prev,url])} download={()=>saveJson("selected-records.json",{...batch,assets:batch.assets.filter(a=>selected.includes(a.url)),review:"User-selected source metadata"})}/>:
+        {showMuseum?<MuseumRecords selected={workId} choose={setWorkId}/>:exploring?<div className="emptyCollection">Review the proposed run to collect candidate records.</div>:research&&batch?<CandidateReview batch={batch} selected={selected} choose={url=>setSelected(prev=>prev.includes(url)?prev.filter(u=>u!==url):[...prev,url])} download={()=>saveJson("selected-records.json",{...batch,assets:batch.assets.filter(a=>selected.includes(a.url)),review:"User-selected source metadata"})}/>:
         <section className="result" id="collection-records"><div className="resultHead"><div><small>{details[topic]}</small><h3>{rows.length} {topic==="fmri"?"volume windows":topic==="rail"?"departures":"counties"}</h3></div>
           <label>Filter <select value={filter} onChange={e=>select(topic,e.target.value)}>{choices[topic].map(f=><option key={f} value={f}>{f==="all"?"All records":f}</option>)}</select></label><button onClick={download}>Export JSON</button></div>
           <div className="scroll" tabIndex={0} role="region" aria-label="Collection rows"><table><thead><tr>{(topic==="fmri"?["Volume","Window start (s)","Stimulus"]:topic==="county"?["County FIPS","County","Adult asthma (%)","Median AQI"]:["Service date","Station","Arrival delay (s)"]).map(x=><th key={x} scope="col">{x}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id} data-selected={topic==="fmri"&&row.id===activeVolume.id}>
             <td>{topic==="fmri"?<button type="button" className="rowPick" aria-pressed={row.id===activeVolume.id} aria-label={"Inspect "+row.id} onClick={()=>I(Number(row.id.slice(4))-1)}>{row.id}</button>:row.id}</td><td>{row.anchor}</td><td>{"delay_seconds" in row?row.delay_seconds:row.value}</td>{"median_aqi" in row&&<td>{row.median_aqi}</td>}</tr>)}</tbody></table></div>
           <details className="publisherLinks"><summary>Publisher sources</summary><p>{topic==="fmri"?origin:"Saved publisher snapshot"}</p><ul>{sources[topic].map(u=><li key={u}><a href={u} target="_blank" rel="noreferrer">{u}</a></li>)}</ul></details>
         </section>}
-        {!research&&!exploring&&topic==="fmri"&&<footer className="releaseStrip"><div><small>Fixed release · 10 reviewed windows</small><strong>Haxby face stimulus dataset</strong></div><a href={releasePage}>Inspect the US$5 test release</a></footer>}
+        {!showMuseum&&!research&&!exploring&&topic==="fmri"&&<footer className="releaseStrip"><div><small>Fixed release · 10 reviewed windows</small><strong>Haxby face stimulus dataset</strong></div><a href={releasePage}>Inspect the US$5 test release</a></footer>}
       </div>
     </div>
   </main>;

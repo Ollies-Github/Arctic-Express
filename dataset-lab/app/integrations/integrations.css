@@ -296,3 +296,5 @@
     grid-template-columns: 1fr;
   }
 }
+
+.integrationDiagramLink { margin-top: 20px; font-size: .94rem; }

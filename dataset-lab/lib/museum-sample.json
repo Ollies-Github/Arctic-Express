@@ -1,0 +1,52 @@
+{
+  "revision": "ab2baa0f940b1df1251395eb4c2c70aaf8073af1",
+  "works": [
+    {
+      "objectId": "168",
+      "artistId": "8101",
+      "title": "Helium Bridge Project"
+    },
+    {
+      "objectId": "79",
+      "artistId": "47",
+      "title": "Earth-Cloud House, project"
+    },
+    {
+      "objectId": "340",
+      "artistId": "7055",
+      "title": "Church of the Light, Ibaraki, Osaka, Japan, Plan"
+    },
+    {
+      "objectId": "364",
+      "artistId": "6953",
+      "title": "Parc de la Villette project, Paris, France"
+    },
+    {
+      "objectId": "132",
+      "artistId": "27",
+      "title": "Public Library, Stockholm, Sweden, Section"
+    }
+  ],
+  "artists": [
+    {
+      "artistId": "27",
+      "name": "Erik Gunnar Asplund"
+    },
+    {
+      "artistId": "47",
+      "name": "Raimund Abraham"
+    },
+    {
+      "artistId": "6953",
+      "name": "Zaha Hadid"
+    },
+    {
+      "artistId": "7055",
+      "name": "Tadao Ando"
+    },
+    {
+      "artistId": "8101",
+      "name": "Paolo Soleri"
+    }
+  ]
+}

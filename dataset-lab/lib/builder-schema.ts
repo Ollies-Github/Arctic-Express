@@ -204,6 +204,14 @@ export function defaults(pair: Pair): Recipe {
   };
 }
 export function normalize(raw: unknown): Recipe {
+  return readRecipe(raw, false);
+}
+
+export function restoreDraft(raw: unknown): Recipe {
+  return readRecipe(raw, true);
+}
+
+function readRecipe(raw: unknown, editing: boolean): Recipe {
   if (!raw || typeof raw !== "object") throw Error("Choose a source pairing.");
   const x = raw as Partial<Recipe>;
   if (x.version !== version || !isPair(x.pair)) throw Error("This recipe version is unavailable.");
@@ -226,7 +234,7 @@ export function normalize(raw: unknown): Recipe {
       throw Error("Select a county monitoring state.");
     r.options.state = x.options.state;
   }
-  if (r.pair === "custom") {
+  if (r.pair === "custom" && !(editing && x.external === undefined)) {
     if (!Array.isArray(x.external) || x.external.length !== 2)
       throw Error("Add both source files and their publisher links.");
     const tables = x.external.map((t) => {
@@ -236,11 +244,16 @@ export function normalize(raw: unknown): Recipe {
         t.url.length > 1500 ||
         typeof t.csv !== "string" ||
         t.csv.length > 120000 ||
-        !t.csv.trim()
+        (!editing && !t.csv.trim())
       )
         throw Error(
           "Add each CSV with its public source address. Limit each file to 120,000 characters.",
         );
+      if (editing) {
+        if (typeof t.key !== "string" || typeof t.field !== "string" || t.key.length > 120 || t.field.length > 120)
+          throw Error("Invalid saved column selection.");
+        return { url: t.url, csv: t.csv, key: t.key, field: t.field };
+      }
       let u: URL;
       try {
         u = new URL(t.url);
@@ -253,7 +266,7 @@ export function normalize(raw: unknown): Recipe {
         throw Error("Select a key and output column from both files.");
       return { url: u.href, csv: t.csv, key: t.key, field: t.field };
     });
-    if (tables[0].url === tables[1].url) throw Error("Provide two different source addresses.");
+    if (!editing && tables[0].url === tables[1].url) throw Error("Provide two different source addresses.");
     r.external = [tables[0], tables[1]];
   }
   const entries = Object.entries(x.answers ?? {});

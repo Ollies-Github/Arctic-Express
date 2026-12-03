@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { museumRecipe } from "../lib/museum-join";
 import { recipeForBrief } from "../lib/builder-brief";
 import { CohortConditions } from "./cohort-conditions";
 import { conditionFields } from "../lib/cohort-rules";
@@ -18,7 +19,7 @@ import {
   commonFields,
   defaults,
   isPair,
-  normalize,
+  restoreDraft,
   pairNames,
   sourceFields,
   type Answer,
@@ -54,14 +55,14 @@ const contexts: Record<Pair, { publishers: string; image?: string; alt: string; 
     },
   };
 const draftKey = "arctic-custom-draft-v1:";
-function openDraft(pair: Pair) {
+function openDraft(pair: Pair, museumExample = false) {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(draftKey + pair) || "null");
-    if (saved && saved.pair === pair) return normalize(saved);
+    const saved = JSON.parse(sessionStorage.getItem(draftKey + (museumExample ? "example-moma" : pair)) || "null");
+    if (saved && saved.pair === pair) return restoreDraft(saved);
   } catch {
     /* A fresh recipe works when storage is unavailable. */
   }
-  return defaults(pair);
+  return museumExample ? museumRecipe() : defaults(pair);
 }
 function RowReview({
   row,
@@ -280,7 +281,8 @@ function EvidenceQueue({
 }
 export function DatasetBuilder() {
   const [recipe, setRecipe] = useState<Recipe>(() => defaults("county")),
-    [loaded, setLoaded] = useState(false);
+    [loaded, setLoaded] = useState(false),
+    [museumExample, setMuseumExample] = useState(false);
   const initialized = useRef(false);
   useEffect(() => {
     if (initialized.current) return;
@@ -294,7 +296,9 @@ export function DatasetBuilder() {
       if (isPair(last)) p = last;
     } catch {}
     if (isPair(q)) p = q;
-    setRecipe(brief ? recipeForBrief(brief, q) : openDraft(p));
+    const useMuseum = !brief && q === "custom" && params.get("example") === "moma";
+    setMuseumExample(useMuseum);
+    setRecipe(brief ? recipeForBrief(brief, q) : openDraft(p, useMuseum));
     if (brief) {
       const u = new URL(location.href);
       u.searchParams.delete("brief");
@@ -305,10 +309,10 @@ export function DatasetBuilder() {
   useEffect(() => {
     if (loaded)
       try {
-        sessionStorage.setItem(draftKey + "last", recipe.pair);
-        sessionStorage.setItem(draftKey + recipe.pair, JSON.stringify(recipe));
+        if (!museumExample) sessionStorage.setItem(draftKey + "last", recipe.pair);
+        sessionStorage.setItem(draftKey + (museumExample ? "example-moma" : recipe.pair), JSON.stringify(recipe));
       } catch {}
-  }, [recipe, loaded]);
+  }, [recipe, loaded, museumExample]);
   const pair = recipe.pair,
     info = contexts[pair];
   const result = useMemo(() => {
@@ -320,9 +324,12 @@ export function DatasetBuilder() {
   }, [recipe]);
   const b = result.build;
   function switchPair(p: Pair) {
+    if (p === pair) return;
+    setMuseumExample(false);
     setRecipe(openDraft(p));
     const u = new URL(location.href);
     u.searchParams.set("pair", p);
+    u.searchParams.delete("example");
     history.replaceState(null, "", u);
   }
   function setOption(k: string, v: string) {
@@ -364,11 +371,12 @@ export function DatasetBuilder() {
           <header className="builderHero">
             <div>
               <p className="eyebrow">Arctic Dataset Lab / Builder</p>
-              <h1>Build your dataset</h1>
+              <h1>{museumExample ? "Join artworks and artists" : "Build your dataset"}</h1>
               <p>
-                Choose the sources, set the time and decide what counts as a match. Review the rows
-                before ordering your file.
+                {museumExample ? "This editable example starts with two excerpts from MoMA’s collection. Each artwork matches an artist through its ConstituentID." :
+                  "Choose the sources, set the time and decide what counts as a match. Review the rows before ordering your file."}
               </p>
+              {museumExample && <a href="/builder?pair=custom">Join my own CSV files</a>}
             </div>
             <figure>
               {info.image ? (

@@ -1,0 +1,39 @@
+.museumCard {
+  overflow: hidden;
+  color: #edf2e8;
+  background: #15362e;
+  border: 1px solid #9fae9e;
+  border-radius: 17px;
+  min-width: 0;
+}
+.museumPaper {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #173b32;
+  padding: clamp(24px, 3.2vw, 46px);
+}
+.museumPaper > div:last-child { position: relative; }
+.museumPaper p, .museumBody label, .museumBody dt {
+  font: 520 .79rem/1.45 var(--mono);
+  letter-spacing: .035em;
+}
+.museumPaper p { color: #355648; margin: 0 0 10px; }
+.museumPaper h2 { font-size: clamp(2.15rem, 3.6vw, 3.8rem); line-height: 1.03; }
+.museumPaper span { display: block; margin: 8px 0 0; font-size: .99rem; }
+.museumBody { padding: clamp(18px, 2.4vw, 34px); }
+.museumBody label { display: block; margin-bottom: 6px; color: #c4d6c9; }
+.museumBody select { width: 100%; color: #18382e; }
+.museumBody dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 23px; margin: 20px 0; }
+.museumBody dl > div { min-width: 0; }
+.museumBody dt { color: #bad1c1; }
+.museumBody dd { font-size: 1.08rem; margin: 3px 0 0; font-weight: 580; }
+.museumAction { display: inline-flex; align-items: center; min-height: 42px; color: #daf2d8; font-weight: 610; }
+.museumCard :focus-visible { outline: 3px solid #ffbc96; outline-offset: 3px; }
+.workspace .deskIntro .workspaceDeck { margin: 15px 0 19px; max-width: 45ch; font-size: 1.09rem; line-height: 1.5; }
+.workspacePaths { display: flex; align-items: center; gap: 7px 18px; flex-wrap: wrap; margin-top: 15px; }
+.workspacePaths a { padding-block: 4px; font-size: .92rem; font-weight: 560; }
+@media (max-width: 370px) {
+  .museumBody dl { column-gap: 12px; }
+  .museumPaper { padding: 21px 17px; }
+}
