@@ -32,11 +32,25 @@ class DatasetChatTests(unittest.TestCase):
         self.assertEqual((manifest["rows"], manifest["computed_rows"], manifest["generated_rows"]), (3, 3, 0))
         self.assertEqual(manifest["sources"][0]["revision"], 120)
         self.assertEqual(manifest["page_analysis"]["tokens"], 5)
+        self.assertEqual((manifest["sources_seen"], manifest["unstructured_lines_parsed"]), (1, 1))
         self.assertEqual([json.loads(line)["data"] for line in output.splitlines()], [
             {"rank": 1, "word": "and", "frequency": 2},
             {"rank": 2, "word": "next", "frequency": 2},
             {"rank": 3, "word": "all", "frequency": 1},
         ])
+
+    def test_source_stats_deduplicate_search_hits_and_retried_text(self):
+        spend = builder.KeenableSpend("Keenable", Decimal("1"))
+        with patch.object(builder, "credential", return_value=""), patch.object(builder, "api", return_value={
+            "results": [{"url": "https://example.com/article?utm_medium=search"},
+                        {"url": "https://example.com/article#intro"},
+                        {"url": "https://example.org/other"}],
+        }):
+            builder.keenable("search", {"query": "example"}, spend)
+        spend.source_stats.parse("https://example.com/article", "First line\n\nSecond line\r\n  ")
+        spend.source_stats.parse("https://example.com/article#intro", "First line\n\nSecond line\r\n  ")
+        spend.source_stats.see("https://data.example.com/structured")
+        self.assertEqual(spend.source_stats.receipt(), {"sources_seen": 3, "unstructured_lines_parsed": 2})
 
     def test_article_count_excludes_references_and_preserves_inline_words(self):
         article = (

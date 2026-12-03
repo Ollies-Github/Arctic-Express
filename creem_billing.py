@@ -6,11 +6,13 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 from threading import Lock
 
@@ -19,6 +21,12 @@ OUTPUTS = ROOT / "outputs"
 ORDERS_FILE = OUTPUTS / ".creem_orders.json"
 DEFAULT_API_BASE = "https://test-api.creem.io/v1"
 ORDERS_LOCK = Lock()
+PRICE_CURRENCY = "USD"
+BASE_PRICE_CENTS = 100
+TOKEN_RATE_CENTS_PER_10K = 10
+DATA_RATE_CENTS_PER_MIB = 25
+MAX_PRICE_CENTS = 99_999_999
+BUILD_ID = re.compile(r"\d{8}-[a-f0-9]{12}")
 
 
 def load_dotenv(path: Path | None = None) -> None:
@@ -134,6 +142,7 @@ def _persist_build_receipt(record: dict) -> None:
         "status": record.get("status"),
         "paid": bool(record.get("paid")),
         "amount": record.get("amount"),
+        "quote": record.get("quote"),
         "currency": record.get("currency"),
         "customer_email": record.get("customer_email"),
         "paid_at": record.get("paid_at"),
@@ -194,49 +203,90 @@ def free_preview_limit(total_rows: int) -> int:
     return 3
 
 
-def create_checkout(
-    *,
-    base_url: str,
-    build_id: str | None = None,
-    rows: int | None = None,
-    units: int = 1,
-) -> dict:
+def quote_for_build(build_id: str, manifest: dict | None = None) -> dict | None:
+    if not isinstance(build_id, str) or not BUILD_ID.fullmatch(build_id):
+        return None
+    directory = OUTPUTS / build_id
+    try:
+        if manifest is None:
+            manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or manifest.get("id") != build_id:
+            return None
+        rows = manifest.get("rows")
+        filename = manifest.get("download_filename") or "dataset.jsonl"
+        if type(rows) is not int or rows < 1 or filename not in {"dataset.jsonl", "dataset.zip"}:
+            return None
+        export = directory / filename
+        if not export.is_file():
+            return None
+        byte_count = export.stat().st_size
+        if byte_count <= 0:
+            return None
+    except (OSError, ValueError):
+        return None
+
+    usage = manifest.get("claude_usage")
+    usage = usage if isinstance(usage, dict) else {}
+    tokens = sum(usage[key] for key in ("input_tokens", "output_tokens")
+                 if type(usage.get(key)) is int and usage[key] >= 0)
+    cents = (
+        BASE_PRICE_CENTS
+        + Decimal(tokens) * TOKEN_RATE_CENTS_PER_10K / 10_000
+        + Decimal(byte_count) * DATA_RATE_CENTS_PER_MIB / (1024 ** 2)
+    )
+    amount = int(cents.to_integral_value(rounding=ROUND_CEILING))
+    if amount > MAX_PRICE_CENTS:
+        return None
+    return {"amount": amount, "currency": PRICE_CURRENCY, "tokens": tokens, "bytes": byte_count}
+
+
+def create_checkout(*, base_url: str, build_id: str) -> dict:
+    quote = quote_for_build(build_id)
+    if not quote:
+        raise CreemError("This build has no completed export to price.")
     prod = product_id()
     if not prod:
         raise CreemError("CREEM_TEST_PRODUCT_ID is not configured on the server.")
-    if not isinstance(units, int) or not 1 <= units <= 1000:
-        raise CreemError("Units must be an integer between 1 and 1,000.")
+    product = _request_json("GET", f"/products?{urllib.parse.urlencode({'product_id': prod})}")
+    if product.get("billing_type") != "onetime" or product.get("currency") != quote["currency"]:
+        raise CreemError("The configured Creem product must be a one-time USD product.")
+    return _open_checkout(base_url, prod, quote, build_id=build_id)
 
+
+def create_shop_checkout(*, base_url: str, slug: str, product: dict) -> dict:
+    quote = {"amount": product["price"], "currency": product["currency"]}
+    return _open_checkout(base_url, product["id"], quote, shop_slug=slug)
+
+
+def _open_checkout(base_url, prod, quote, *, build_id=None, shop_slug=None):
     token = secrets.token_urlsafe(18)
     parsed_base = urllib.parse.urlsplit(base_url.rstrip("/"))
     if parsed_base.hostname == "127.0.0.1":
         netloc = f"localhost:{parsed_base.port}" if parsed_base.port else "localhost"
         base_url = urllib.parse.urlunsplit((parsed_base.scheme, netloc, parsed_base.path, "", ""))
-    query = {"creem_order": token}
-    if build_id:
-        query["build_id"] = build_id
+    target = {"shop_item": shop_slug} if shop_slug else {"build_id": build_id}
+    query = {"creem_order": token, **target}
     success_url = f"{base_url.rstrip('/')}/?{urllib.parse.urlencode(query)}"
-
-    metadata = {"order_token": token}
-    if build_id:
-        metadata["build_id"] = build_id
-    if isinstance(rows, int) and rows > 0:
-        metadata["rows"] = str(rows)
 
     payload = {
         "product_id": prod,
         "request_id": token,
-        "units": units,
+        "units": 1,
         "success_url": success_url,
-        "metadata": metadata,
+        "metadata": {"order_token": token, **target},
     }
+    if not shop_slug:
+        payload["custom_price"] = quote["amount"]
+        payload["metadata"].update(claude_tokens=str(quote["tokens"]), dataset_bytes=str(quote["bytes"]))
     response = _request_json("POST", "/checkouts", payload=payload)
     checkout_url = response.get("checkout_url", "")
     checkout_id = response.get("id", "")
     parsed = urllib.parse.urlsplit(checkout_url)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme != "https" or (host != "creem.io" and not host.endswith(".creem.io")):
+    if not checkout_id or parsed.scheme != "https" or (host != "creem.io" and not host.endswith(".creem.io")):
         raise CreemError("Creem returned an unexpected checkout URL.")
+    if not shop_slug and response.get("custom_price") != quote["amount"]:
+        raise CreemError("Creem did not confirm the quoted dataset price.")
 
     record = {
         "token": token,
@@ -244,8 +294,8 @@ def create_checkout(
         "checkout_url": checkout_url,
         "product_id": prod,
         "build_id": build_id,
-        "rows": rows,
-        "units": units,
+        "shop_slug": shop_slug,
+        "quote": quote,
         "status": response.get("status", "pending"),
         "paid": False,
         "order_id": None,
@@ -265,7 +315,9 @@ def create_checkout(
         "checkout_id": checkout_id,
         "checkout_url": checkout_url,
         "product_id": prod,
+        "quote": quote,
         "mode": "test" if "test-api" in api_base() else "live",
+        "shop_slug": shop_slug,
     }
 
 
@@ -276,14 +328,30 @@ def _apply_checkout_payload(record: dict, checkout: dict) -> bool:
     record["status"] = status
     if order.get("id"):
         record["order_id"] = order["id"]
-    if order.get("amount") is not None:
+    paid_amount = order.get("amount_paid")
+    amount_due = order.get("amount_due")
+    if type(paid_amount) is int and paid_amount > 0:
+        record["amount"] = paid_amount
+        record["currency"] = order.get("fx_currency") or order.get("currency")
+    elif order.get("amount") is not None:
         record["amount"] = order["amount"]
-    if order.get("currency"):
-        record["currency"] = order["currency"]
+        record["currency"] = order.get("currency")
     if customer.get("email"):
         record["customer_email"] = customer["email"]
 
     is_paid = status == "completed" and order.get("status") == "paid" and bool(order.get("id"))
+    quote = record.get("quote")
+    if is_paid and quote and (
+        checkout.get("id") != record["checkout_id"]
+        or (not record.get("shop_slug") and checkout.get("custom_price") != quote["amount"])
+        or order.get("product") != record["product_id"]
+        or order.get("currency") != quote["currency"]
+        or type(order.get("amount")) is not int
+        or order["amount"] < quote["amount"]
+        or (type(amount_due) is int and type(paid_amount) is int and paid_amount < amount_due)
+    ):
+        record["status"] = "price_mismatch"
+        return False
     if is_paid and not record.get("paid"):
         record["paid"] = True
         record["paid_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -315,12 +383,14 @@ def verify_order(token: str) -> dict:
     return {
         "token": record["token"],
         "build_id": record.get("build_id"),
+        "shop_slug": record.get("shop_slug"),
         "checkout_id": record.get("checkout_id"),
         "order_id": record.get("order_id"),
         "product_id": record.get("product_id"),
         "status": record.get("status"),
         "paid": bool(record.get("paid")),
         "amount": record.get("amount"),
+        "quote": record.get("quote"),
         "currency": record.get("currency"),
         "customer_email": record.get("customer_email"),
         "paid_at": record.get("paid_at"),

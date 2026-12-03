@@ -4,124 +4,180 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Dataset Builder</title>
+  <meta name="description" content="Build datasets from a brief and inspect their sources, validation and export.">
+  <title>Derive · Dataset workspace</title>
   <link rel="stylesheet" href="/style.css">
-  <script defer src="/app.js"></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="masthead">
-    <div class="brand">
-      <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <span>Dataset Builder</span>
+    <div class="topbar">
+      <a class="brand" href="#brief"><span class="brand-mark" aria-hidden="true"></span>Derive</a>
+      <span class="environment" id="creem-mode" hidden></span>
+      <button id="sessions-toggle" class="button secondary" type="button" aria-haspopup="dialog">Library</button>
+      <button id="new-build" class="button secondary" type="button" hidden>New build</button>
     </div>
-    <div class="masthead-actions">
-      <button type="button" id="sessions-toggle" class="secondary">Sessions <span id="sessions-count"></span></button>
-      <button type="button" id="datasets-toggle" class="secondary">Saved datasets <span id="datasets-count"></span></button>
-      <div class="services">Keenable + Claude + Creem</div>
-    </div>
+    <nav class="step-nav" aria-label="Dataset workflow">
+      <a href="#brief" data-view="brief" aria-current="step"><span>01</span> Plan</a>
+      <a href="#trace" data-view="trace"><span>02</span> Build</a>
+      <a href="#dataset" data-view="dataset"><span>03</span> Dataset</a>
+      <a href="#shop" data-view="shop" class="shop-nav">Dataset Shop</a>
+    </nav>
   </header>
+
+  <dialog id="sessions-dialog" aria-labelledby="sessions-heading">
+    <header>
+      <h2 id="sessions-heading">Library</h2>
+      <form method="dialog"><button class="button secondary">Close</button></form>
+    </header>
+    <div class="library-views" role="group" aria-label="Library views">
+      <button type="button" class="button secondary" data-library="sessions" aria-pressed="true">Saved sessions</button>
+      <button type="button" class="button secondary" data-library="builds" aria-pressed="false">Saved datasets</button>
+    </div>
+    <input id="library-filter" type="search" aria-label="Filter library" placeholder="Filter by brief or build ID">
+    <p id="sessions-message" class="muted" role="status"></p>
+    <ul id="sessions-list"></ul>
+  </dialog>
+
   <main>
-    <div id="creem-banner" class="creem-banner" role="status" hidden></div>
-    <section id="sessions-panel" class="sessions-panel" aria-labelledby="sessions-heading" hidden>
-      <div class="panel-top">
-        <div class="library-tabs" role="tablist" aria-label="Workspace library">
-          <button type="button" role="tab" id="tab-sessions" class="tab-btn active" aria-selected="true">Sessions</button>
-          <button type="button" role="tab" id="tab-datasets" class="tab-btn" aria-selected="false">Saved datasets</button>
+    <div id="workflow-view">
+      <section class="workflow-step" id="brief-view" aria-labelledby="brief-heading">
+        <div class="workflow-heading">
+          <span class="step-index" aria-hidden="true">01</span>
+          <h1 id="brief-heading" tabindex="-1">Plan your dataset</h1>
+          <p>Describe the records, fields, and source constraints.</p>
         </div>
-        <h2 id="sessions-heading" class="sr-only">Sessions and saved datasets</h2>
-        <div class="sessions-actions">
-          <input type="search" id="library-filter" class="library-filter" placeholder="Filter by topic…" aria-label="Filter sessions or datasets">
-          <button type="button" class="secondary" id="sessions-new">New session</button>
-          <button type="button" class="secondary" id="sessions-close">Hide</button>
-        </div>
-      </div>
-      <p id="sessions-empty" class="format-note" hidden>No matching sessions yet. Start a build to save one automatically.</p>
-      <ul id="sessions-list" class="sessions-list" aria-label="Saved sessions"></ul>
-      <p id="datasets-empty" class="format-note" hidden>No saved datasets found on disk yet.</p>
-      <ul id="datasets-list" class="sessions-list" aria-label="Saved datasets" hidden></ul>
-    </section>
-    <section class="intro">
-      <h1>What dataset do you need?</h1>
-      <p>Describe the sources to combine. Preview the rows, then ask for a different cut.</p>
-    </section>
-    <div class="layout">
-      <section class="brief-panel" aria-labelledby="brief-heading">
-        <div class="panel-top">
-          <h2 id="brief-heading">Dataset conversation</h2>
-          <button type="button" class="secondary" id="new-conversation" hidden>New session</button>
-        </div>
-        <ol id="conversation" class="conversation" aria-label="Dataset messages" aria-live="polite" hidden></ol>
-        <form id="build-form">
-          <label class="sr-only" for="brief">Describe or refine the dataset</label>
-          <textarea id="brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What data do you need?"></textarea>
-          <div class="examples" aria-label="Example prompts">
-            <button type="button" class="example" data-example="fmri">Join fMRI and stimuli</button>
-            <button type="button" class="example" data-example="county">Join air quality and asthma</button>
-            <button type="button" class="example" data-example="rail">Join train arrivals and stations</button>
-            <button type="button" class="example" data-example="images">Dogs and Monster cans</button>
-            <button type="button" class="example" data-example="math">Merge math datasets</button>
-            <button type="button" class="example" data-example="nike">Try Nike sentiment</button>
-            <button type="button" class="example" data-example="gdal">Try GDAL repair</button>
-            <button type="button" class="example" data-example="historical">Compare 2022 and 2026</button>
-            <button type="button" class="example" data-example="python">Try Python iterators</button>
-          </div>
-          <div class="controls">
-            <div class="limits">
-              <label for="row-count">Max rows <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required></label>
-              <label for="keenable-budget">Keenable budget (USD) <input id="keenable-budget" name="keenable_budget" type="number" value="0.90" min="0" max="1000" step="0.01" required></label>
-              <label for="claude-budget">Claude budget (USD) <input id="claude-budget" name="claude_budget" type="number" value="0.50" min="0" max="1000" step="0.01" required></label>
+        <div class="workflow-body">
+          <form class="composer" id="build-form">
+            <div class="field">
+              <label for="dataset-brief">Dataset brief</label>
+              <textarea id="dataset-brief" name="brief" rows="4" minlength="4" maxlength="1500" required placeholder="What should each record contain?"></textarea>
             </div>
-            <button id="submit" class="primary" type="submit">Build dataset</button>
-          </div>
-        </form>
-        <p class="format-note">The three snapshot joins run locally at $0. Other builds can use Keenable for sources and Claude for row review or generation. A build stops when either estimated budget is reached.</p>
+            <div class="settings">
+              <div class="field">
+                <label for="row-count">Maximum rows</label>
+                <input id="row-count" name="rows" type="number" value="5" min="1" max="100000" required>
+              </div>
+              <div class="field">
+                <label for="keenable-budget">Keenable budget <span>USD</span></label>
+                <input id="keenable-budget" name="keenable_budget" type="number" value="0.90" min="0" max="1000" step="0.01" required>
+              </div>
+              <div class="field">
+                <label for="claude-budget">Claude budget <span>USD</span></label>
+                <input id="claude-budget" name="claude_budget" type="number" value="0.50" min="0" max="1000" step="0.01" required>
+              </div>
+            </div>
+            <div class="composer-actions">
+              <p id="brief-context" class="muted" hidden></p>
+              <button id="submit" class="button primary" type="submit">Run build</button>
+            </div>
+          </form>
+          <details class="conversation-panel" id="conversation-panel" hidden>
+            <summary>Brief history</summary>
+            <ol id="conversation" aria-label="Brief history"></ol>
+          </details>
+          <p class="notice" role="status" id="session-notice" hidden></p>
+        </div>
       </section>
 
-      <section class="run-panel" aria-labelledby="run-heading">
-        <div class="panel-top">
-          <h2 id="run-heading">Build activity</h2>
-          <span id="status" class="status">Ready</span>
+      <section class="workflow-step" id="trace-view" aria-labelledby="trace-heading">
+        <div class="workflow-heading">
+          <span class="step-index" aria-hidden="true">02</span>
+          <h2 id="trace-heading" tabindex="-1">Build</h2>
+          <p class="run-brief" id="run-brief">Sources and validation activity appear here.</p>
+          <span id="status" class="status" aria-live="polite">Ready</span>
         </div>
-        <ol class="stages" aria-label="Build stages">
-          <li data-stage="search">Find</li>
-          <li data-stage="fetch">Read</li>
-          <li data-stage="generate">Generate</li>
-          <li data-stage="validate">Validate</li>
-        </ol>
-        <p id="activity" class="activity" role="status">Describe the dataset to start a build.</p>
-        <div id="model-plan" class="model-plan" hidden></div>
-        <p id="usage" class="format-note" aria-label="API usage" hidden></p>
-        <ul id="sources" class="sources" aria-label="Source pages"></ul>
+        <div class="workflow-body stage-content" id="trace-details" hidden>
+          <dl class="metrics trace-metrics" aria-label="Build metrics">
+            <div><dt>Exported rows</dt><dd id="metric-rows">—</dd></div>
+            <div><dt>Rejected rows</dt><dd id="metric-rejected">—</dd></div>
+            <div><dt>Pages requested</dt><dd id="metric-pages">—</dd></div>
+          </dl>
+          <p class="notice" role="status" id="run-notice" hidden></p>
+          <div class="trace-layout">
+            <section aria-labelledby="tree-heading">
+              <div class="tree-toolbar">
+                <h3 id="tree-heading">Build map</h3>
+                <span id="tree-size" class="tree-size"></span>
+              </div>
+              <div class="tree-panel">
+                <div id="build-tree" class="binary-tree" aria-label="Build stage map"></div>
+              </div>
+              <div class="plan-summary" id="plan-summary" hidden>
+                <h4>Claude’s sourcing plan</h4>
+                <p id="plan-summary-text"></p>
+              </div>
+              <div class="activity-panel">
+                <div class="activity-header">
+                  <h4 id="activity-heading">Activity</h4>
+                  <button type="button" class="button secondary" id="all-activity" hidden>Show all activity</button>
+                </div>
+                <ol id="stage-events" class="stage-events" aria-labelledby="activity-heading"></ol>
+              </div>
+            </section>
+          </div>
+          <div class="build-actions">
+            <details class="usage-panel" id="usage-panel" hidden>
+              <summary>Provider usage</summary>
+              <p id="usage" class="section-description"></p>
+            </details>
+            <a class="button secondary" id="inspect-dataset" href="#dataset" hidden>View dataset</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="workflow-step" id="dataset-view" aria-labelledby="dataset-heading">
+        <div class="workflow-heading">
+          <span class="step-index" aria-hidden="true">03</span>
+          <h2 id="dataset-heading" tabindex="-1">Dataset</h2>
+          <p id="counts">Validated records appear here after a build.</p>
+          <button id="refine" type="button" class="button secondary" hidden>Refine brief</button>
+        </div>
+        <div id="dataset-content" class="workflow-body stage-content" hidden>
+          <dl class="metrics output-metrics" aria-label="Source processing">
+            <div>
+              <dt title="Distinct source URLs discovered or read during this build">Sources seen</dt>
+              <dd id="sources-seen"></dd>
+            </div>
+            <div>
+              <dt title="Nonblank lines in unstructured source text, with identical reads counted once">Unstructured lines parsed</dt>
+              <dd id="unstructured-lines-parsed"></dd>
+            </div>
+          </dl>
+          <section class="workspace-panel export-bar" aria-labelledby="export-heading">
+            <div>
+              <h2 id="export-heading">Export</h2>
+              <p id="export-summary" class="section-description"></p>
+            </div>
+            <div class="export-actions" id="downloads">
+              <a id="manifest-link" class="button secondary" download>Manifest</a>
+              <a id="preview-link" class="button secondary" download hidden>Download sample</a>
+              <a id="creem-receipt-link" class="button secondary" download hidden>Receipt</a>
+              <button type="button" id="creem-build-checkout" class="button primary" hidden>Unlock export</button>
+              <a id="dataset-link" class="button primary" download hidden>Download dataset</a>
+            </div>
+          </section>
+          <p id="creem-banner" class="notice" role="status" hidden></p>
+          <section class="workspace-panel data-panel" aria-labelledby="records-heading">
+            <h2 id="records-heading">Records</h2>
+            <div class="table-scroll" id="output-rows" tabindex="0" aria-label="Scrollable dataset preview"></div>
+          </section>
+        </div>
       </section>
     </div>
-
-    <section class="output" aria-labelledby="output-heading">
-      <div class="panel-top">
+    <section class="view" id="shop-view" aria-labelledby="shop-heading" hidden>
+      <header class="shop-header">
         <div>
-          <h2 id="output-heading">Dataset preview</h2>
-          <p id="counts">Validated rows will appear here.</p>
+          <h1 id="shop-heading" tabindex="-1">Dataset Shop</h1>
+          <p>Inspect a data sample and its sources before buying a versioned export.</p>
         </div>
-        <div id="downloads" class="downloads" hidden>
-          <a id="manifest-link" class="secondary" download>Manifest</a>
-          <a id="preview-link" class="secondary" download hidden>Preview JSONL</a>
-          <a id="creem-receipt-link" class="secondary" download hidden>Creem receipt</a>
-          <button type="button" id="creem-build-checkout" class="primary">Unlock full dataset ($5) ↗</button>
-          <a id="dataset-link" class="primary" download hidden>Download JSONL</a>
+        <div class="shop-header-actions">
+          <span id="shop-mode" class="shop-mode" hidden></span>
+          <a id="shop-storefront" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Creem storefront</a>
         </div>
-      </div>
-      <div id="output-rows" class="output-rows"></div>
-      <div id="paywall-card" class="paywall-card" hidden>
-        <div class="paywall-blur" aria-hidden="true">
-          <div class="ghost-row"><span></span><span></span><span></span></div>
-          <div class="ghost-row"><span></span><span></span><span></span></div>
-        </div>
-        <div class="paywall-overlay">
-          <span id="paywall-pill" class="status">Free preview</span>
-          <h3 id="paywall-title">Unlock the full dataset</h3>
-          <p id="paywall-copy">Inspect the sample rows and manifest free. Pay once via Creem to unlock all validated rows and download the full export.</p>
-          <button type="button" id="paywall-checkout" class="primary">Unlock full dataset ($5) ↗</button>
-        </div>
-      </div>
+      </header>
+      <p class="notice" role="status" id="shop-notice" hidden></p>
+      <div class="shop-list" id="shop-products" aria-label="Dataset releases"></div>
     </section>
   </main>
 </body>

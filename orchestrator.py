@@ -389,6 +389,7 @@ def run_orchestrator(
     max_turns: int | None = None,
     row_id_offset: int = 0,
     existing_labels: list[str] | None = None,
+    observe_sources=lambda *urls: None,
 ) -> dict:
     """Run Claude as the autonomous dataset orchestrator with deterministic quote/number verification."""
     if max_turns is None:
@@ -587,6 +588,7 @@ def run_orchestrator(
             download_bytes=read_image_bytes,
             ask_vision=ask_vision,
             used_hashes=snapshot_hashes,
+            observe_sources=observe_sources,
         )
         if not found:
             return {"photo_id": None, "reason": f"No verified real photo found for {entity_name}."}
@@ -1343,6 +1345,8 @@ def run_orchestrator(
                 result = handle_create_monitor(inp)
             elif name == "commit_rows":
                 result = handle_commit_rows(inp)
+                if "accepted_now" in result:
+                    emit("validation_batch", accepted=result["accepted_now"], total=result["total_saved"])
             elif name == "finish_dataset":
                 state["summary"] = (inp.get("summary") or "").strip()
                 result = {"ok": True, "total_saved": len(state["rows"])}
