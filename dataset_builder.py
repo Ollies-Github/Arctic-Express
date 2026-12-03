@@ -1192,6 +1192,22 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
         result, _ = model_json(system, json.dumps(payload, ensure_ascii=False), schema, max_tokens, key, claude_spend)
         return result
 
+    def ask_vision(system, content, schema, max_tokens):
+        result, _ = model_json(system, content, schema, max_tokens, key, claude_spend)
+        return result
+
+    def read_image_api(url):
+        try:
+            return json.loads(request(url, timeout=12))
+        except (HTTPError, URLError, TimeoutError, ValueError, BuildError):
+            return None
+
+    def read_image_bytes(url):
+        try:
+            return request(url, timeout=9, limit=2_400_000, publisher_redirects=True)
+        except (HTTPError, URLError, TimeoutError, BuildError):
+            return b""
+
     def search_fn(query, *, objective="", cap=10, year=None):
         emit("search", query=query)
         using_key = bool(credential("KEENABLE_API_KEY", "keenable-key"))
@@ -1250,17 +1266,24 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
     compiled_rows = []
     target_year = years[0] if len(years) == 1 else None
     bridge_field = plan.get("join_strategy", {}).get("bridge_field", "")
+    wants_photos = bool(plan.get("include_images"))
+    image_subject = plan.get("image_subject") or ""
+    has_bundled_images = False
 
     with tempfile.TemporaryDirectory(dir=OUTPUTS) as staging:
         directory = Path(staging) / run_id
         directory.mkdir()
+        assets_dir = directory / "images"
+        if wants_photos:
+            assets_dir.mkdir()
         with (directory / "dataset.jsonl").open("w", encoding="utf-8") as export:
             try:
+                extract_target = max(count + 4, int(count * 1.7)) if wants_photos else count
                 if plan["tables"]:
                     primary_rows, p_sources = model_compiler.extract_table_rows(
                         plan["tables"][0],
                         brief=brief,
-                        target_count=count,
+                        target_count=extract_target,
                         bridge_field=bridge_field,
                         search_fn=search_fn,
                         fetch_fn=fetch_fn,
@@ -1273,7 +1296,7 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
                     secondary_rows, s_sources = model_compiler.extract_table_rows(
                         plan["tables"][1],
                         brief=brief,
-                        target_count=count,
+                        target_count=extract_target,
                         bridge_field=bridge_field,
                         search_fn=search_fn,
                         fetch_fn=fetch_fn,
@@ -1283,11 +1306,58 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
                     )
                     saved_sources.extend(s_sources)
 
-                compiled_rows = model_compiler.compile_joined_rows(plan, primary_rows, secondary_rows, count)
-                for row in compiled_rows:
-                    export.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    emit("row", row=row)
-                export.flush()
+                candidate_rows = model_compiler.compile_joined_rows(
+                    plan, primary_rows, secondary_rows, extract_target
+                )
+                if wants_photos and candidate_rows:
+                    entity_field = plan["tables"][0]["entity_field"] if plan["tables"] else "entity"
+                    used_hashes = set()
+                    for cand in candidate_rows:
+                        if len(compiled_rows) >= count:
+                            break
+                        data_dict = cand.get("data") or {}
+                        visual_name = (
+                            data_dict.get("scientific_name")
+                            or data_dict.get("species_name")
+                            or data_dict.get("species")
+                            or data_dict.get(entity_field)
+                            or next((str(v) for v in data_dict.values() if isinstance(v, str) and v.strip()), "")
+                        )
+                        emit("image_search", labels=[str(visual_name)], requested=count)
+                        photo = model_compiler.find_entity_photo(
+                            str(visual_name),
+                            image_subject,
+                            brief,
+                            load_api=read_image_api,
+                            download_bytes=read_image_bytes,
+                            ask_vision=ask_vision,
+                            used_hashes=used_hashes,
+                        )
+                        if not photo:
+                            continue
+                        meta, payload, ext = photo
+                        row_num = len(compiled_rows) + 1
+                        row_id = f"row-{row_num:04d}"
+                        filename = f"{row_id}.{ext}"
+                        (assets_dir / filename).write_bytes(payload)
+                        row = {
+                            **cand,
+                            "id": row_id,
+                            "image": f"images/{filename}",
+                            "labels": [str(data_dict.get(entity_field) or visual_name)],
+                            **meta,
+                        }
+                        compiled_rows.append(row)
+                        has_bundled_images = True
+                        export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                        emit("row", row=row)
+                    export.flush()
+                else:
+                    compiled_rows = candidate_rows[:count]
+                    for row in compiled_rows:
+                        export.write(json.dumps(row, ensure_ascii=False) + "\n")
+                        emit("row", row=row)
+                    export.flush()
                 if len(compiled_rows) >= count:
                     stop_reason = "target_reached"
             except BudgetLimit as error:
@@ -1327,7 +1397,10 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
             "api_budget_usd": str(keenable_spend.limit + claude_spend.limit),
             "api_budgets_usd": {"keenable": str(keenable_spend.limit), "claude": str(claude_spend.limit)},
             "budget_provider": budget_provider,
-            "row_type": "model_compiled_joined" if plan.get("needs_bridge_join") and secondary_rows else "model_compiled",
+            "row_type": "multimodal_records" if has_bundled_images else (
+                "model_compiled_joined" if plan.get("needs_bridge_join") and secondary_rows else "model_compiled"
+            ),
+            **({"download_filename": "dataset.zip"} if has_bundled_images else {}),
             "imported_rows": 0,
             "reused_rows": 0,
             "generated_rows": len(compiled_rows),
@@ -1345,6 +1418,10 @@ def build_for_model(brief, message, count, key, keenable_spend, claude_spend, em
         (directory / "manifest.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
+        if has_bundled_images:
+            with zipfile.ZipFile(directory / "dataset.zip", "w") as archive:
+                for path in (directory / "dataset.jsonl", directory / "manifest.json", *sorted(assets_dir.iterdir())):
+                    archive.write(path, path.relative_to(directory))
         directory.rename(OUTPUTS / run_id)
     return manifest
 
@@ -1394,7 +1471,11 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         key = credential("ANTHROPIC_API_KEY", "anthropic-key")
         if not key:
             raise BuildError("Set ANTHROPIC_API_KEY on the server to enable generation.")
-    if not recipe and image_datasets.wants_images(brief):
+    if (
+        not recipe
+        and image_datasets.wants_images(brief)
+        and not model_compiler.needs_model_compiler(brief)
+    ):
         return build_images(brief, message, count, key, keenable_spend, claude_spend, emit, started, previous)
     years = detect_years(brief)
     posts = is_tweet_prompt(brief)
@@ -1405,7 +1486,7 @@ def build(brief: str, count: int, emit=lambda event, **info: None, budget=None, 
         and not posts
         and not filter_only
         and not dataset_catalog.dataset_ids(brief)
-        and model_compiler.is_model_brief(brief)
+        and model_compiler.needs_model_compiler(brief)
     ):
         return build_for_model(brief, message, count, key, keenable_spend, claude_spend, emit, started, years)
     from_archive = bool(years and domain_for(brief) == CORPORA["gdal"])

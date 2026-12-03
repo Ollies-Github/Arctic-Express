@@ -214,8 +214,9 @@ function renderModelPlan(plan) {
   modelPlanBox.replaceChildren();
   const modeLabel = plan.needs_bridge_join && plan.join_strategy?.bridge_field
     ? `2-table bridge join on ${plan.join_strategy.bridge_field}`
-    : 'Direct structured compilation';
-  modelPlanBox.append(element('h3', `Model Plan · ${plan.task_type} (${modeLabel})`));
+    : (plan.include_images ? 'Multimodal photo + structured attributes' : 'Direct structured compilation');
+  const photoSuffix = plan.include_images && plan.needs_bridge_join ? ' + entity photos' : '';
+  modelPlanBox.append(element('h3', `Model Plan · ${plan.task_type} (${modeLabel}${photoSuffix})`));
   if (plan.reasoning) modelPlanBox.append(element('p', plan.reasoning));
   const list = element('ul');
   for (const table of plan.tables) {
@@ -424,6 +425,45 @@ initWorkspace();
 
 function renderRow(row) {
   const article = element('article', null, 'dataset-row');
+  if (row.image && row.data && !row.question) {
+    article.classList.add('image-row');
+    const image = element('img', null, 'dataset-image');
+    image.alt = (row.labels || []).join(', ') || 'Dataset photo';
+    image.loading = 'lazy';
+    image.dataset.filename = row.image.split('/').pop();
+    const details = element('div');
+    if (row.labels?.length) details.append(element('h3', row.labels.join(' + ')));
+    const fields = element('dl', null, 'record-fields');
+    for (const [key, value] of Object.entries(row.data).slice(0, 14)) {
+      fields.append(element('dt', key));
+      const field = element('dd');
+      if (value === null || value === undefined) {
+        field.append(element('span', 'null (not stated in source)', 'null-val'));
+      } else {
+        const text = typeof value === 'string' ? value : JSON.stringify(value);
+        field.textContent = text?.length > 360 ? `${text.slice(0, 360)}…` : text;
+      }
+      if (row.field_sources?.[key]) {
+        field.append(document.createTextNode(' '), sourceLink({
+          ...row.field_sources[key], title: row.field_sources[key].provider || 'Field source',
+        }));
+      }
+      fields.append(field);
+    }
+    details.append(fields);
+    const imgRef = row.image_reference || row.reference;
+    const citation = element('div', null, 'citation');
+    if (row.width && row.height && imgRef?.license) {
+      citation.append(element('span', `Photo: ${row.width} × ${row.height} px · ${imgRef.license}`));
+    }
+    if (imgRef?.url) {
+      citation.append(sourceLink({title: 'Open source photo', url: imgRef.url}));
+    }
+    details.append(citation);
+    article.append(image, details);
+    outputRows.append(article);
+    return;
+  }
   if (row.image) {
     article.classList.add('image-row');
     const image = element('img', null, 'dataset-image');

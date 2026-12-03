@@ -19,6 +19,16 @@ class ModelCompilerTests(unittest.TestCase):
         )
         self.assertFalse(model_compiler.is_model_brief("Join Rovaniemi train arrivals with station metadata."))
         self.assertFalse(model_compiler.is_model_brief("Get a dataset of both positive and negative tweets about Nike."))
+        self.assertTrue(
+            model_compiler.is_multimodal_structured_brief(
+                "Get a dataset with photos of leaves, and region on earth that they are most commonly found, along with their toxicity for human consumption"
+            )
+        )
+        self.assertFalse(
+            model_compiler.is_multimodal_structured_brief(
+                "Get a dataset of labeled images with dogs and cans of Monster Energy."
+            )
+        )
 
     def test_quote_and_numeric_grounding(self):
         passage = "Participants receiving 240 mg caffeine (Rockstar 480 mL) showed a heart rate increase of +4.5 bpm (from 64.2 to 68.7 bpm)."

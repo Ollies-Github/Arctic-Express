@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
+
+import image_datasets
 
 MODEL_BRIEF_RE = re.compile(
     r"\b(?:create|build|train|develop|make|design)\s+(?:a|an|my|the)?\s*(?:\w+\s+){0,2}"
@@ -16,16 +19,43 @@ MODEL_BRIEF_RE = re.compile(
     re.I,
 )
 
+STRUCTURED_ATTR_RE = re.compile(
+    r"\b(?:along\s+with|as\s+well\s+as|together\s+with|plus\s+their|and\s+their|with\s+their|"
+    r"including\s+their|region\b|where\s+they|most\s+commonly\s+found|native\s+to|habitat|"
+    r"toxicity|toxic|edib\w*|poison\w*|country\s+of|origin|nutrition|calories|price|cost|"
+    r"weight|size|lifespan|population|symptoms|diagnosis|properties|attributes|metadata|"
+    r"specifications|specs|species\s+and|meaning\s+and)\b",
+    re.I,
+)
+
+NON_PHOTO_TITLE_RE = re.compile(
+    r"\b(?:microscop\w*|epidermis|histolog\w*|diagram|schematic|map|distribution|range\s*map|"
+    r"illustration|drawing|sketch|icon|logo|chart|graph|herbarium|specimen\s+sheet|scan|x-ray|sem\b|tem\b)\b",
+    re.I,
+)
+
+PHOTO_PICK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "best_index": {"type": ["integer", "null"]},
+        "reason": {"type": "string"},
+    },
+    "required": ["best_index", "reason"],
+}
+
 MODEL_PLAN_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "properties": {
         "task_type": {
             "type": "string",
-            "enum": ["classification", "regression", "forecasting", "ranking"],
+            "enum": ["classification", "regression", "forecasting", "ranking", "multimodal_structured"],
         },
         "target_variable": {"type": "string"},
         "input_signal": {"type": "string"},
+        "include_images": {"type": "boolean"},
+        "image_subject": {"type": "string"},
         "needs_bridge_join": {"type": "boolean"},
         "reasoning": {"type": "string"},
         "join_strategy": {
@@ -80,8 +110,8 @@ MODEL_PLAN_SCHEMA = {
         },
     },
     "required": [
-        "task_type", "target_variable", "input_signal", "needs_bridge_join",
-        "reasoning", "join_strategy", "tables",
+        "task_type", "target_variable", "input_signal", "include_images", "image_subject",
+        "needs_bridge_join", "reasoning", "join_strategy", "tables",
     ],
 }
 
@@ -149,6 +179,15 @@ PAYWALL_DOMAINS = {
 
 def is_model_brief(brief: str) -> bool:
     return bool(MODEL_BRIEF_RE.search(brief or ""))
+
+
+def is_multimodal_structured_brief(brief: str) -> bool:
+    """True when a brief asks for photos/images PLUS structured attributes (region, toxicity, specs, etc.)."""
+    return image_datasets.wants_images(brief or "") and bool(STRUCTURED_ATTR_RE.search(brief or ""))
+
+
+def needs_model_compiler(brief: str) -> bool:
+    return is_model_brief(brief) or is_multimodal_structured_brief(brief)
 
 
 def slugify(name: str) -> str:
@@ -283,6 +322,13 @@ def plan_model_dataset(brief: str, ask) -> dict:
         "  2. id='secondary', role='signal_observations': Empirical studies, trials, reports, or measurements of the input signal (X) "
         "with the EXACT SAME bridge_field name and unit so rows can be joined deterministically.\n"
         "- Only set needs_bridge_join=false (1 table, id='primary', role='direct_records') when BOTH X and Y reliably co-occur on the same public pages.\n\n"
+        "MULTIMODAL PHOTO + ATTRIBUTES RULE:\n"
+        "- If the user asks for photos/images ALONG WITH structured attributes (e.g., photos of leaves + region + human toxicity, "
+        "or photos of mushrooms + habitat + edibility, or photos of vehicles + specs), set include_images=true and set image_subject "
+        "to a short 1-2 word visual qualifier to append to each specific entity when searching for its photo (e.g., 'leaf', 'mushroom', 'flower', or '' if the entity name itself is the visual object).\n"
+        "- For multimodal entity datasets, design the primary table around CONCRETE NAMED SPECIES/ENTITIES (e.g., scientific_name, common_name, native_region, human_toxicity, toxic_compounds) "
+        "so each row gets a real photograph of that specific entity paired with source-verified attributes! Cover diverse classes (e.g., both toxic and non-toxic/edible species).\n"
+        "- Otherwise set include_images=false and image_subject=''.\n\n"
         "QUERY ENGINEERING RULES:\n"
         "- Write 2 to 3 targeted search queries per table that retrieve OPEN-ACCESS quantitative tables, structured specs, or full-text "
         "scientific/regulatory results (e.g., use pmc.ncbi.nlm.nih.gov for open biomedical/clinical trials rather than paywalled abstracts; "
@@ -327,6 +373,8 @@ def plan_model_dataset(brief: str, ask) -> dict:
     if len(tables) < 2:
         plan["needs_bridge_join"] = False
         plan["join_strategy"]["match_mode"] = "none"
+    plan["include_images"] = bool(plan.get("include_images")) or is_multimodal_structured_brief(brief)
+    plan["image_subject"] = (plan.get("image_subject") or "").strip()[:40]
     plan["tables"] = tables
     return plan
 
@@ -698,3 +746,107 @@ def compile_joined_rows(
                 compiled.append(merge_pair(p_row, s_row, basis, len(compiled) + 1))
 
     return compiled
+
+
+def find_entity_photo(
+    entity_label: str,
+    image_subject: str,
+    brief: str,
+    *,
+    load_api,
+    download_bytes,
+    ask_vision,
+    used_hashes: set,
+) -> tuple[dict, bytes, str] | None:
+    """Find and vision-verify one real, openly licensed photograph for a specific entity row."""
+    clean_entity = re.sub(r"\([^)]*\)", "", entity_label or "").strip()
+    clean_entity = re.sub(r"\s+", " ", clean_entity)[:80]
+    if not clean_entity:
+        return None
+    suffix = image_subject.strip()
+    queries = []
+    if suffix and suffix.casefold() not in clean_entity.casefold():
+        queries.append(f"{clean_entity} {suffix}")
+    queries.append(clean_entity)
+
+    pictures = []
+    seen_urls = set()
+    for query in queries:
+        for finder, init_arg in ((image_datasets.commons_page, {}), (image_datasets.openverse_page, 1)):
+            found, _ = finder(query, init_arg, load_api)
+            for pic in found:
+                title = (pic.reference.get("title") or "") + " " + pic.url
+                if NON_PHOTO_TITLE_RE.search(title):
+                    continue
+                if pic.url in seen_urls:
+                    continue
+                seen_urls.add(pic.url)
+                pictures.append(pic)
+                if len(pictures) >= 8:
+                    break
+            if len(pictures) >= 8:
+                break
+        if len(pictures) >= 4:
+            break
+
+    if not pictures:
+        return None
+
+    assets = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for asset in pool.map(lambda p: image_datasets.get_asset(p, download_bytes), pictures[:5]):
+            if asset and asset[-1] not in used_hashes:
+                assets.append(asset)
+                if len(assets) >= 3:
+                    break
+    if not assets:
+        return None
+
+    subject_desc = f"{clean_entity} {suffix}".strip() if suffix else clean_entity
+    prompt = [
+        {
+            "type": "text",
+            "text": json.dumps({
+                "brief": brief,
+                "target_entity": clean_entity,
+                "expected_visual_subject": subject_desc,
+                "instruction": "Pick the single best real photograph showing this subject clearly. Return null if none match or if all are microscope slides, diagrams, maps, or unrelated.",
+            }),
+        }
+    ]
+    for idx, (pic, payload, *_rest) in enumerate(assets):
+        prompt.extend((
+            {"type": "text", "text": f"Candidate {idx}: {pic.reference.get('title') or ''}"},
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": pic.mime,
+                    "data": base64.b64encode(payload).decode("ascii"),
+                },
+            },
+        ))
+
+    decision = ask_vision(
+        "You are a multimodal dataset visual verifier. Inspect the candidate images and select the index of the single "
+        "best clear, real photograph of the target entity/subject. Reject electron-microscope scans, diagrams, range maps, "
+        "herbarium sheets, logos, or unrelated species/objects. Return best_index=null if none are a clean real photo.",
+        prompt,
+        PHOTO_PICK_SCHEMA,
+        220,
+    )
+    best = decision.get("best_index")
+    if not (isinstance(best, int) and 0 <= best < len(assets)):
+        return None
+
+    picture, payload, width, height, digest = assets[best]
+    used_hashes.add(digest)
+    ext = image_datasets.MIME_EXTENSIONS[picture.mime]
+    meta = {
+        "width": width,
+        "height": height,
+        "sha256": digest,
+        "image_reference": picture.reference,
+    }
+    return meta, payload, ext
+
