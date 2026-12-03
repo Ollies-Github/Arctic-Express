@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Compare sourcing time · Dataset Atlas</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="comparison.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"
+        ><i class="brandmark" aria-hidden="true"></i>Dataset Atlas</a
+      >
+    </header>
+    <main class="comparison">
+      <h1>Compare sourcing time</h1>
+      <p id="instructions">
+        Two people will receive the same county data brief. One uses the
+        publisher files and one can also use Atlas. Hand over this tab between
+        attempts. Scores stay hidden until both finish.
+      </p>
+      <p id="progress" role="status"></p>
+      <button id="begin">Start first attempt</button>
+      <section id="task" hidden>
+        <h2 id="briefheading" tabindex="-1">County shortlist</h2>
+        <p>
+          Find Alabama counties with an AQI observation on all 365 days of 2022.
+          For each, report its five-digit county FIPS code, annual median AQI,
+          and CDC PLACES crude adult asthma prevalence (%) for that observation
+          year.
+        </p>
+        <p>
+          Use the EPA annual file and the CDC PLACES 2024 release. You can use a
+          spreadsheet or local code.
+        </p>
+        <div class="comparison-links">
+          <a
+            href="https://aqs.epa.gov/aqsweb/airdata/annual_aqi_by_county_2022.zip"
+            target="_blank"
+            rel="noreferrer"
+            >EPA county data (ZIP)</a
+          >
+          <a
+            href="https://data.cdc.gov/resource/fu4u-a9bh.json?stateabbr=AL&amp;year=2022&amp;measureid=CASTHMA"
+            target="_blank"
+            rel="noreferrer"
+            >CDC county records (JSON)</a
+          >
+          <a
+            id="openatlas"
+            href="/#county"
+            target="_blank"
+            rel="noreferrer"
+            hidden
+            >Open Atlas county workspace ↗</a
+          >
+        </div>
+        <form id="answer">
+          <label for="rows"
+            >One county per line, in the order FIPS, median AQI, prevalence
+            (%)</label
+          >
+          <textarea
+            id="rows"
+            rows="5"
+            spellcheck="false"
+            aria-describedby="format"
+          ></textarea>
+          <small id="format"
+            >Use commas between fields. Leave the answer empty if you found no
+            matches.</small
+          >
+          <p id="invalid" role="alert"></p>
+          <button>Submit shortlist</button>
+        </form>
+      </section>
+      <section id="results" hidden>
+        <h2>Observed results</h2>
+        <div id="scores"></div>
+        <button id="save">Download comparison</button>
+      </section>
+    </main>
+  </body>
+</html>

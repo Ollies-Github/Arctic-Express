@@ -593,3 +593,43 @@ details input {
   display: block;
   margin-top: 1.5rem;
 }
+.comparison {
+  max-width: 780px;
+  padding-block: clamp(32px, 6vw, 72px);
+}
+.comparison h1 {
+  font-size: clamp(38px, 5vw, 65px);
+}
+.comparison h2 {
+  margin-top: 1.7rem;
+}
+.comparison p,
+.comparison label {
+  line-height: 1.55;
+}
+.comparison-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin-block: 1.25rem;
+}
+.comparison form {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.comparison textarea {
+  display: block;
+  width: 100%;
+  margin: 0.5em 0;
+  font: 1rem/1.5 var(--mono);
+}
+.comparison small {
+  display: block;
+  color: var(--muted);
+}
+.comparison #invalid {
+  color: #89342e;
+}
+.comparison #scores {
+  margin-bottom: 1.4rem;
+}
