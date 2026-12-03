@@ -15,11 +15,23 @@
       <span>Dataset Builder</span>
     </div>
     <div class="masthead-actions">
+      <button type="button" id="sessions-toggle" class="secondary">Saved sessions <span id="sessions-count"></span></button>
       <div class="services">Keenable + Claude + Creem</div>
     </div>
   </header>
   <main>
     <div id="creem-banner" class="creem-banner" role="status" hidden></div>
+    <section id="sessions-panel" class="sessions-panel" aria-labelledby="sessions-heading" hidden>
+      <div class="panel-top">
+        <h2 id="sessions-heading">Saved sessions</h2>
+        <div class="sessions-actions">
+          <button type="button" class="secondary" id="sessions-new">New session</button>
+          <button type="button" class="secondary" id="sessions-close">Hide</button>
+        </div>
+      </div>
+      <p id="sessions-empty" class="format-note">Sessions save automatically as soon as you start a build.</p>
+      <ul id="sessions-list" class="sessions-list" aria-label="Saved sessions"></ul>
+    </section>
     <section class="intro">
       <h1>What dataset do you need?</h1>
       <p>Describe the sources to combine. Preview the rows, then ask for a different cut.</p>
@@ -28,7 +40,7 @@
       <section class="brief-panel" aria-labelledby="brief-heading">
         <div class="panel-top">
           <h2 id="brief-heading">Dataset conversation</h2>
-          <button type="button" class="secondary" id="new-conversation" hidden>New conversation</button>
+          <button type="button" class="secondary" id="new-conversation" hidden>New session</button>
         </div>
         <ol id="conversation" class="conversation" aria-label="Dataset messages" aria-live="polite" hidden></ol>
         <form id="build-form">

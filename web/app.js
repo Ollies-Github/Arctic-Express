@@ -24,6 +24,13 @@ const paywallCopy = document.querySelector('#paywall-copy');
 const paywallBtn = document.querySelector('#paywall-checkout');
 const conversation = document.querySelector('#conversation');
 const newConversation = document.querySelector('#new-conversation');
+const sessionsToggle = document.querySelector('#sessions-toggle');
+const sessionsCount = document.querySelector('#sessions-count');
+const sessionsPanel = document.querySelector('#sessions-panel');
+const sessionsList = document.querySelector('#sessions-list');
+const sessionsEmpty = document.querySelector('#sessions-empty');
+const sessionsNew = document.querySelector('#sessions-new');
+const sessionsClose = document.querySelector('#sessions-close');
 const stageItems = [...document.querySelectorAll('[data-stage]')];
 
 const examples = {
@@ -42,16 +49,14 @@ let accepted = 0;
 let previewShown = 0;
 let lockedCount = 0;
 let rejected = 0;
-let previousBuild = sessionStorage.getItem('dataset-conversation-build') || null;
-let history;
-try {
-  history = JSON.parse(sessionStorage.getItem('dataset-conversation') || '[]');
-} catch {
-  history = [];
-}
+let activeSessionId = null;
+let savedSessions = [];
+let previousBuild = null;
+let history = [];
 const previewLimit = 30;
 
-brief.value = sessionStorage.getItem('dataset-brief') ?? (previousBuild ? '' : examples.math);
+// Start fresh on every page load (only keep numeric row/budget preferences if changed).
+brief.value = '';
 rowCount.value = sessionStorage.getItem('dataset-rows') ?? rowCount.value;
 const priorBudget = sessionStorage.getItem('dataset-budget');
 if (priorBudget !== null && Number.isFinite(Number(priorBudget))) {
@@ -63,7 +68,7 @@ if (priorBudget !== null && Number.isFinite(Number(priorBudget))) {
 keenableBudget.value = sessionStorage.getItem('dataset-keenable-budget') ?? keenableBudget.value;
 claudeBudget.value = sessionStorage.getItem('dataset-claude-budget') ?? claudeBudget.value;
 for (const [input, key] of [
-  [brief, 'dataset-brief'], [rowCount, 'dataset-rows'],
+  [rowCount, 'dataset-rows'],
   [keenableBudget, 'dataset-keenable-budget'], [claudeBudget, 'dataset-claude-budget'],
 ]) {
   input.addEventListener('input', () => sessionStorage.setItem(key, input.value));
@@ -71,7 +76,6 @@ for (const [input, key] of [
 document.querySelectorAll('[data-example]').forEach((button) => {
   button.addEventListener('click', () => {
     brief.value = examples[button.dataset.example];
-    sessionStorage.setItem('dataset-brief', brief.value);
     brief.focus();
   });
 });
@@ -98,20 +102,172 @@ function drawConversation() {
 }
 
 function addMessage(role, text) {
-  history = [...history, {role, text}].slice(-12);
-  sessionStorage.setItem('dataset-conversation', JSON.stringify(history));
+  history = [...history, {role, text}].slice(-40);
   drawConversation();
 }
 
-drawConversation();
-newConversation.addEventListener('click', () => {
-  history = [];
+function selectStage(name) {
+  const index = name === 'complete'
+    ? stageItems.length
+    : (name ? stageItems.findIndex((item) => item.dataset.stage === name) : -1);
+  stageItems.forEach((stage, i) => {
+    stage.classList.toggle('done', index >= 0 && i < index);
+    stage.classList.toggle('active', index >= 0 && i === index);
+    if (index >= 0 && i === index) stage.setAttribute('aria-current', 'step');
+    else stage.removeAttribute('aria-current');
+  });
+}
+
+function resetWorkspace() {
+  activePollId += 1;
+  activeSessionId = null;
   previousBuild = null;
-  sessionStorage.removeItem('dataset-conversation');
-  sessionStorage.removeItem('dataset-conversation-build');
-  sessionStorage.removeItem('dataset-brief');
+  history = [];
+  accepted = 0;
+  previewShown = 0;
+  lockedCount = 0;
+  rejected = 0;
   brief.value = '';
   drawConversation();
+  status.textContent = 'Ready';
+  status.className = 'status';
+  selectStage(null);
+  activity.textContent = 'Describe the dataset to start a build.';
+  modelPlanBox.hidden = true;
+  modelPlanBox.replaceChildren();
+  document.querySelector('#usage').hidden = true;
+  sourceList.replaceChildren();
+  outputRows.replaceChildren();
+  counts.textContent = 'Validated rows will appear here.';
+  downloads.hidden = true;
+  paywallCard.hidden = true;
+  creemBanner.hidden = true;
+  renderSessionsList();
+}
+
+function formatSessionTime(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+}
+
+function renderSessionsList() {
+  sessionsCount.textContent = savedSessions.length ? `(${savedSessions.length})` : '';
+  sessionsList.replaceChildren();
+  sessionsEmpty.hidden = savedSessions.length > 0;
+  for (const session of savedSessions) {
+    const item = element('li', null, `session-card${session.id === activeSessionId ? ' active' : ''}`);
+    const openBtn = element('button', null, 'session-open');
+    openBtn.type = 'button';
+    openBtn.append(element('span', session.title || 'Untitled session', 'session-title'));
+    const metaParts = [];
+    if (session.rows != null) metaParts.push(`${session.rows.toLocaleString()} rows`);
+    if (session.unlocked) metaParts.push('Unlocked');
+    else if (session.build_id) metaParts.push('Preview');
+    const when = formatSessionTime(session.updated_at || session.created_at);
+    if (when) metaParts.push(when);
+    openBtn.append(element('span', metaParts.join(' · ') || session.status || 'Saved', 'session-meta'));
+    openBtn.addEventListener('click', () => openSession(session));
+
+    const delBtn = element('button', '×', 'session-delete');
+    delBtn.type = 'button';
+    delBtn.title = 'Delete saved session';
+    delBtn.setAttribute('aria-label', `Delete session ${session.title || ''}`);
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeSession(session.id);
+    });
+
+    item.append(openBtn, delBtn);
+    sessionsList.append(item);
+  }
+}
+
+async function refreshSessions() {
+  try {
+    const response = await fetch('/sessions');
+    if (!response.ok) return;
+    const data = await response.json();
+    savedSessions = Array.isArray(data.sessions) ? data.sessions : [];
+    renderSessionsList();
+  } catch {}
+}
+
+async function persistActiveSession(extra = {}) {
+  if (!history.length && !previousBuild && !activeSessionId) return null;
+  try {
+    const response = await fetch('/sessions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        ...(activeSessionId ? {id: activeSessionId} : {}),
+        messages: history,
+        build_id: extra.build_id !== undefined ? extra.build_id : previousBuild,
+        activity: extra.activity !== undefined ? extra.activity : activity.textContent,
+        status: extra.status !== undefined ? extra.status : status.textContent,
+      }),
+    });
+    if (!response.ok) return null;
+    const saved = await response.json();
+    activeSessionId = saved.id;
+    const idx = savedSessions.findIndex((s) => s.id === saved.id);
+    if (idx >= 0) savedSessions.splice(idx, 1);
+    savedSessions.unshift(saved);
+    renderSessionsList();
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+async function openSession(session) {
+  resetWorkspace();
+  activeSessionId = session.id;
+  history = Array.isArray(session.messages) ? [...session.messages] : [];
+  previousBuild = session.build_id || null;
+  drawConversation();
+  if (session.activity) activity.textContent = session.activity;
+  if (session.status) {
+    status.textContent = session.status;
+    status.className = session.status === 'Complete' ? 'status complete'
+      : (session.status === 'Build stopped' ? 'status error' : 'status');
+  }
+  if (session.build_id) {
+    await loadBuild(session.build_id);
+  }
+  renderSessionsList();
+  sessionsPanel.hidden = true;
+}
+
+async function removeSession(sessionId) {
+  try {
+    const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, {method: 'DELETE'});
+    if (!response.ok) return;
+    savedSessions = savedSessions.filter((s) => s.id !== sessionId);
+    if (activeSessionId === sessionId) {
+      resetWorkspace();
+    } else {
+      renderSessionsList();
+    }
+  } catch {}
+}
+
+sessionsToggle.addEventListener('click', async () => {
+  const opening = sessionsPanel.hidden;
+  sessionsPanel.hidden = !opening;
+  if (opening) await refreshSessions();
+});
+sessionsClose.addEventListener('click', () => {
+  sessionsPanel.hidden = true;
+});
+sessionsNew.addEventListener('click', () => {
+  resetWorkspace();
+  sessionsPanel.hidden = true;
+  brief.focus();
+});
+newConversation.addEventListener('click', () => {
+  resetWorkspace();
   brief.focus();
 });
 
@@ -124,16 +280,6 @@ function sourceLink(source) {
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   return link;
-}
-
-function selectStage(name) {
-  const index = name === 'complete' ? stageItems.length : stageItems.findIndex((item) => item.dataset.stage === name);
-  stageItems.forEach((stage, i) => {
-    stage.classList.toggle('done', i < index);
-    stage.classList.toggle('active', i === index);
-    if (i === index) stage.setAttribute('aria-current', 'step');
-    else stage.removeAttribute('aria-current');
-  });
 }
 
 function updateCounts() {
@@ -300,6 +446,7 @@ async function pollCreemOrder(orderToken, targetBuildId, {maxAttempts = 90, inte
           showCreemBanner(`Creem test payment verified · Order ${data.order_id} · ${amt}`, 'paid');
         }
         addMessage('response', `Creem payment verified (${data.order_id}, ${formatCreemAmount(data.amount, data.currency)}). Full dataset unlocked for download.`);
+        persistActiveSession({build_id: unlockBuild});
         sessionStorage.removeItem('pending-creem-order');
         if (window.location.search.includes('creem_order=')) {
           window.history.replaceState({}, '', '/');
@@ -371,10 +518,24 @@ async function loadBuild(buildId = null) {
   const latest = await response.json();
   if (!latest) return null;
   previousBuild = latest.id;
-  sessionStorage.setItem('dataset-conversation-build', latest.id);
   accepted = latest.rows;
   previewShown = (latest.preview || []).length;
   lockedCount = latest.locked_rows || 0;
+  selectStage('complete');
+  status.textContent = 'Complete';
+  status.className = 'status complete';
+  if (latest.estimated_api_costs_usd) {
+    const req = latest.requested_rows || latest.rows;
+    activity.textContent = `${latest.rows.toLocaleString()} of ${req.toLocaleString()} rows compiled · ${formatSpend(latest.estimated_api_costs_usd)}`;
+  }
+  sourceList.replaceChildren();
+  for (const src of (latest.sources || []).slice(0, previewLimit)) {
+    if (!src?.url) continue;
+    const item = element('li');
+    item.append(sourceLink(src));
+    if (src.provider) item.append(element('span', src.provider));
+    sourceList.append(item);
+  }
   outputRows.replaceChildren();
   for (const row of latest.preview || []) renderRow(row);
   if (latest.unlocked) {
@@ -398,28 +559,19 @@ async function loadBuild(buildId = null) {
 }
 
 async function initWorkspace() {
+  sessionStorage.removeItem('dataset-conversation');
+  sessionStorage.removeItem('dataset-conversation-build');
+  sessionStorage.removeItem('dataset-brief');
+  resetWorkspace();
+  await refreshSessions();
+
   const params = new URLSearchParams(window.location.search);
   const orderToken = params.get('creem_order');
   const returnedBuildId = params.get('build_id');
-  if (returnedBuildId) {
-    previousBuild = returnedBuildId;
-    sessionStorage.setItem('dataset-conversation-build', returnedBuildId);
-  }
-
   if (orderToken) {
-    const unlocked = await pollCreemOrder(orderToken, previousBuild, {maxAttempts: 10, intervalMs: 1500});
-    if (unlocked) return;
-  } else {
-    try {
-      const pending = JSON.parse(sessionStorage.getItem('pending-creem-order') || 'null');
-      if (pending?.token && (!previousBuild || pending.build_id === previousBuild)) {
-        const unlocked = await pollCreemOrder(pending.token, pending.build_id, {maxAttempts: 2, intervalMs: 1000});
-        if (unlocked) return;
-      }
-    } catch {}
+    if (returnedBuildId) previousBuild = returnedBuildId;
+    await pollCreemOrder(orderToken, previousBuild, {maxAttempts: 10, intervalMs: 1500});
   }
-
-  await loadBuild(previousBuild).catch(() => {});
 }
 
 initWorkspace();
@@ -713,7 +865,6 @@ function renderEvent(data) {
       if (reasons[reason]) activity.textContent += ` · ${reasons[reason]}`;
       lockedCount = lockedRows;
       previousBuild = id;
-      sessionStorage.setItem('dataset-conversation-build', id);
       if (unlocked) {
         counts.textContent = `Unlocked export · ${rows.toLocaleString()} validated rows${rows > previewShown ? ` · Showing the first ${previewShown}` : ''}.`;
       } else {
@@ -738,6 +889,7 @@ function renderEvent(data) {
       const join = data.manifest.atlas_snapshot?.join;
       const unlockNote = unlocked ? '' : ` Showing ${previewShown} free preview rows — unlock the full export via Creem ($5).`;
       addMessage('response', `${join ? join + ' ' : ''}Compiled ${rows.toLocaleString()} rows${parts.length ? ' (' + parts.join(', ') + ')' : ''}. ${formatSpend(costs)}.${unlockNote}`);
+      persistActiveSession({build_id: id, status: 'Complete', activity: activity.textContent});
       break;
     }
     case 'error':
@@ -757,10 +909,10 @@ form.addEventListener('submit', async (event) => {
   const message = brief.value.trim();
   addMessage('request', message);
   brief.value = '';
-  sessionStorage.removeItem('dataset-brief');
   submit.disabled = true;
   newConversation.disabled = true;
   if (await answerUsageQuestion(message)) {
+    await persistActiveSession();
     submit.disabled = false;
     newConversation.disabled = false;
     return;
@@ -781,6 +933,7 @@ form.addEventListener('submit', async (event) => {
   updateCounts();
   selectStage('search');
   activity.textContent = 'Starting the build…';
+  await persistActiveSession({status: 'Running', activity: 'Starting the build…'});
 
   try {
     const response = await fetch('/build', {
@@ -809,7 +962,10 @@ form.addEventListener('submit', async (event) => {
         if (!line) continue;
         const data = JSON.parse(line);
         renderEvent(data);
-        if (data.event === 'error') addMessage('response', data.message);
+        if (data.event === 'error') {
+          addMessage('response', data.message);
+          persistActiveSession({status: 'Build stopped', activity: data.message});
+        }
         if (data.event === 'complete' || data.event === 'error') finished = true;
       }
     }
@@ -817,6 +973,7 @@ form.addEventListener('submit', async (event) => {
   } catch (error) {
     showError(error.message);
     addMessage('response', error.message);
+    await persistActiveSession({status: 'Build stopped', activity: error.message});
   } finally {
     submit.disabled = false;
     newConversation.disabled = false;

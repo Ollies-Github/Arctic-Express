@@ -39,6 +39,74 @@ body { margin: 0; }
 .services { color: var(--muted); font-size: 13px; font-weight: 600; }
 .masthead-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
+.sessions-panel {
+  margin-bottom: 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: 18px 22px;
+}
+.sessions-actions { display: flex; gap: 8px; }
+.sessions-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.session-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.session-card.active {
+  border-color: var(--accent);
+  background: #f5f1fd;
+}
+.session-open {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  flex: 1;
+  min-width: 0;
+}
+.session-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.session-delete {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+.session-delete:hover {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
 .creem-banner {
   margin-bottom: 20px;
   padding: 13px 16px;

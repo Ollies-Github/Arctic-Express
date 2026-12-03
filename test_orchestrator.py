@@ -345,6 +345,56 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(len(committed), 0)
         self.assertEqual(state["rejected"], 1)
 
+    def test_saved_sessions_crud_api(self):
+        """POST/GET/DELETE /sessions persists chat sessions and enriches build row counts."""
+        from http.server import ThreadingHTTPServer
+        from threading import Thread
+        from urllib.request import Request, urlopen
+
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp)
+            run_id = "20261203-112233445566"
+            run_dir = outputs / run_id
+            run_dir.mkdir(parents=True)
+            (run_dir / "manifest.json").write_text(json.dumps({"id": run_id, "rows": 7}), encoding="utf-8")
+
+            with patch.object(workspace_app, "OUTPUTS", outputs), patch.object(creem_billing, "OUTPUTS", outputs):
+                server = ThreadingHTTPServer(("127.0.0.1", 0), workspace_app.Workspace)
+                port = server.server_address[1]
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    req = Request(
+                        f"http://127.0.0.1:{port}/sessions",
+                        data=json.dumps({
+                            "messages": [{"role": "request", "text": "Leaves toxicity dataset"}],
+                            "build_id": run_id,
+                            "status": "Complete",
+                            "activity": "Compiled 7 rows",
+                        }).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urlopen(req) as resp:
+                        created = json.loads(resp.read())
+                    self.assertEqual(created["rows"], 7)
+                    self.assertEqual(created["title"], "Leaves toxicity dataset")
+                    sid = created["id"]
+
+                    with urlopen(f"http://127.0.0.1:{port}/sessions") as resp:
+                        listed = json.loads(resp.read())["sessions"]
+                    self.assertEqual([s["id"] for s in listed], [sid])
+
+                    del_req = Request(f"http://127.0.0.1:{port}/sessions/{sid}", method="DELETE")
+                    with urlopen(del_req) as resp:
+                        self.assertTrue(json.loads(resp.read())["deleted"])
+
+                    with urlopen(f"http://127.0.0.1:{port}/sessions") as resp:
+                        self.assertEqual(json.loads(resp.read())["sessions"], [])
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
     def test_preview_zip_bundles_only_free_preview_images(self):
         """preview.zip bundles preview.jsonl + ONLY the free-preview image files, never locked rows."""
         with tempfile.TemporaryDirectory() as tmp:

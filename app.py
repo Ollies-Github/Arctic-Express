@@ -4,7 +4,9 @@ import argparse
 import io
 import json
 import re
+import uuid
 import zipfile
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from shutil import copyfileobj
 from threading import Lock
@@ -16,11 +18,124 @@ from dataset_builder import BuildError, MAX_ROWS, OUTPUTS, ROOT, build
 creem_billing.load_dotenv()
 
 ACTIVE_BUILD = Lock()
+SESSIONS_LOCK = Lock()
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+
+
+def _sessions_file():
+    return OUTPUTS / ".sessions.json"
+
+
+def _load_sessions_unlocked() -> dict:
+    file = _sessions_file()
+    if not file.is_file():
+        return {}
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_sessions_unlocked(sessions: dict) -> None:
+    OUTPUTS.mkdir(exist_ok=True)
+    target = _sessions_file()
+    tmp = target.with_name(f".sessions.{uuid.uuid4().hex[:8]}.tmp")
+    tmp.write_text(json.dumps(sessions, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(target)
+
+
+def _enrich_session(session: dict) -> dict:
+    out = dict(session)
+    build_id = out.get("build_id")
+    if build_id and re.fullmatch(r"\d{8}-[a-f0-9]{12}", str(build_id)):
+        manifest_path = OUTPUTS / build_id / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                out["rows"] = int(manifest.get("rows", 0))
+                out["download_filename"] = manifest.get("download_filename")
+                out["unlocked"] = creem_billing.is_build_paid(build_id)
+            except (OSError, ValueError):
+                pass
+    return out
+
+
+def list_sessions() -> list[dict]:
+    with SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+    enriched = [_enrich_session(s) for s in sessions.values() if isinstance(s, dict)]
+    enriched.sort(key=lambda s: s.get("updated_at") or s.get("created_at") or "", reverse=True)
+    return enriched[:50]
+
+
+def upsert_session(payload: dict) -> dict:
+    raw_id = payload.get("id")
+    if raw_id is not None:
+        if not isinstance(raw_id, str) or not re.fullmatch(r"[a-f0-9-]{8,64}", raw_id):
+            raise ValueError("Invalid session id.")
+        session_id = raw_id
+    else:
+        session_id = uuid.uuid4().hex[:12]
+
+    raw_build_id = payload.get("build_id")
+    if raw_build_id is not None and not re.fullmatch(r"\d{8}-[a-f0-9]{12}", str(raw_build_id)):
+        raise ValueError("Invalid build id.")
+    build_id = str(raw_build_id) if raw_build_id else None
+
+    raw_messages = payload.get("messages")
+    messages = []
+    if isinstance(raw_messages, list):
+        for item in raw_messages[-40:]:
+            if isinstance(item, dict) and item.get("role") in {"request", "response"} and isinstance(item.get("text"), str):
+                messages.append({"role": item["role"], "text": item["text"][:4000]})
+
+    raw_title = payload.get("title")
+    title = str(raw_title).strip()[:140] if isinstance(raw_title, str) and raw_title.strip() else ""
+    if not title:
+        first_req = next((m["text"] for m in messages if m["role"] == "request"), "")
+        title = " ".join(first_req.split())[:140] or "Untitled session"
+
+    activity_text = str(payload.get("activity") or "").strip()[:300]
+    status_text = str(payload.get("status") or "Ready").strip()[:40]
+    now = datetime.now(timezone.utc).isoformat()
+
+    with SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+        existing = sessions.get(session_id) if isinstance(sessions.get(session_id), dict) else {}
+        record = {
+            "id": session_id,
+            "title": existing.get("title") or title,
+            "messages": messages,
+            "build_id": build_id or existing.get("build_id"),
+            "activity": activity_text or existing.get("activity") or "",
+            "status": status_text or existing.get("status") or "Ready",
+            "created_at": existing.get("created_at") or now,
+            "updated_at": now,
+        }
+        if isinstance(raw_title, str) and raw_title.strip():
+            record["title"] = title
+        sessions[session_id] = record
+        # Keep the 60 most recent sessions cleanly bounded.
+        if len(sessions) > 60:
+            ordered = sorted(sessions.items(), key=lambda kv: kv[1].get("updated_at", ""), reverse=True)[:60]
+            sessions = dict(ordered)
+        _save_sessions_unlocked(sessions)
+    return _enrich_session(record)
+
+
+def delete_session(session_id: str) -> bool:
+    with SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+        if session_id not in sessions:
+            return False
+        del sessions[session_id]
+        _save_sessions_unlocked(sessions)
+    return True
 
 
 class Workspace(BaseHTTPRequestHandler):
@@ -53,6 +168,9 @@ class Workspace(BaseHTTPRequestHandler):
         if path in ASSETS:
             filename, media_type = ASSETS[path]
             self.send_file(ROOT / "web" / filename, media_type)
+            return
+        if path == "/sessions":
+            self.send_json(200, {"sessions": list_sessions()})
             return
         if path == "/creem/status":
             self.send_json(
@@ -97,9 +215,11 @@ class Workspace(BaseHTTPRequestHandler):
                         **receipt,
                         "id": build_id,
                         "rows": total_rows,
+                        "requested_rows": int(data.get("requested_rows", total_rows)),
                         "download_filename": data.get("download_filename"),
                         "enriched_rows": data.get("enriched_rows", 0),
                         "model_plan": data.get("model_plan"),
+                        "sources": (data.get("sources") or [])[:30],
                         "unlocked": unlocked,
                         "preview_limit": preview_cap,
                         "locked_rows": 0 if unlocked else max(0, total_rows - len(preview_rows)),
@@ -198,7 +318,7 @@ class Workspace(BaseHTTPRequestHandler):
                 self.send_json(code, {"error": str(error)})
             return
 
-        if path not in {"/build", "/creem/checkout"}:
+        if path not in {"/build", "/creem/checkout", "/sessions"}:
             self.send_error(404)
             return
         if self.headers.get("Content-Type", "").partition(";")[0] != "application/json":
@@ -207,6 +327,20 @@ class Workspace(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "").partition(":")[0]
         if host not in {"127.0.0.1", "localhost"} or self.headers.get("Sec-Fetch-Site") == "cross-site":
             self.send_error(403)
+            return
+
+        if path == "/sessions":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 100_000:
+                    raise ValueError("Invalid payload size.")
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("Expected JSON object.")
+                saved = upsert_session(payload)
+                self.send_json(200, saved)
+            except (ValueError, TypeError) as error:
+                self.send_json(400, {"error": str(error) or "Invalid session payload."})
             return
 
         if path == "/creem/checkout":
@@ -288,6 +422,21 @@ class Workspace(BaseHTTPRequestHandler):
             self.close_connection = True
         finally:
             ACTIVE_BUILD.release()
+
+    def do_DELETE(self):
+        path = urlsplit(self.path).path
+        host = self.headers.get("Host", "").partition(":")[0]
+        if host not in {"127.0.0.1", "localhost"} or self.headers.get("Sec-Fetch-Site") == "cross-site":
+            self.send_error(403)
+            return
+        match = re.fullmatch(r"/sessions/([a-f0-9-]{8,64})", path)
+        if not match:
+            self.send_error(404)
+            return
+        if not delete_session(match[1]):
+            self.send_error(404)
+            return
+        self.send_json(200, {"deleted": True})
 
     def emit_build_event(self, event, **info):
         if event == "catalog" and isinstance(info.get("requested"), int):
