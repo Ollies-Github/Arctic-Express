@@ -732,6 +732,104 @@ function usageLabel(u) {
   );
 }
 
+function renderPurchasedReport(report) {
+  const panel = $("deliveryresult");
+  const { manifest, coverage, publisher_check: publisher } = report;
+  const collection = spec[manifest.collection];
+  $("deliverytitle").textContent =
+    (collection?.title || "Dataset") + " coverage report";
+  const count = element(
+    "h2",
+    coverage.matching_rows + " " + (collection?.unit || "matching records"),
+  );
+  panel.replaceChildren(
+    count,
+    element("p", manifest.source_version),
+    element("p", coverage.decision),
+  );
+  if (coverage.follow_up?.length) {
+    const questions = element("ul");
+    for (const q of coverage.follow_up) questions.append(element("li", q));
+    panel.append(element("h3", "Questions for the data provider"), questions);
+  }
+  panel.append(
+    element("h3", "Publisher evidence"),
+    link(publisher.title || "Publisher record", publisher.url),
+    element("p", publisher.excerpt),
+    element("small", "Retrieved " + publisher.retrieved),
+  );
+  if (report.sample_check) {
+    const sample = element("section");
+    sample.className = "paid-proof";
+    showReceipt(sample, report.sample_check);
+    panel.append(sample);
+  }
+  const save = element("button", "Download report and records");
+  save.onclick = () =>
+    download(report, manifest.collection + "-coverage-report.json");
+  panel.append(save);
+}
+
+function openDelivery(token) {
+  const panel = $("delivery");
+  const status = $("deliverystatus");
+  const retry = $("deliveryretry");
+  panel.hidden = false;
+  let delay = 2000;
+  let checks = 0;
+  async function check() {
+    retry.hidden = true;
+    try {
+      const response = await fetch("/api/report/" + encodeURIComponent(token), {
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        status.textContent =
+          result.error || "Order verification is unavailable.";
+        retry.hidden = response.status === 404;
+        return;
+      }
+      if (result.paid && result.report) {
+        renderPurchasedReport(result.report);
+        status.textContent = "Test payment verified. Your report is ready.";
+        return;
+      }
+      if (result.status === "expired") {
+        status.textContent = "This test checkout expired before payment.";
+        return;
+      }
+      if (result.status === "source unavailable") {
+        status.textContent =
+          "Test payment verified. The publisher lookup failed after three attempts.";
+        return;
+      }
+      const state = result.paid
+        ? "Test payment verified. Retrieving publisher evidence."
+        : "Waiting for Creem to confirm test payment.";
+      if (++checks >= 10) {
+        status.textContent =
+          state + " You can return to this link or check again.";
+        retry.hidden = false;
+        return;
+      }
+      status.textContent = state + " This page updates automatically.";
+      window.setTimeout(check, delay);
+      delay = Math.min(delay * 2, 30000);
+    } catch {
+      status.textContent =
+        "Could not reach Dataset Atlas. Check again when the local app is available.";
+      retry.hidden = false;
+    }
+  }
+  retry.onclick = () => {
+    checks = 0;
+    delay = 2000;
+    check();
+  };
+  check();
+}
+
 async function init() {
   catalog = await (await fetch("catalog.json")).json();
   for (const [key, s] of Object.entries(spec)) {
@@ -1068,36 +1166,12 @@ async function init() {
   refreshUsage();
   const initial = location.hash.slice(1);
   selectTopic(Object.hasOwn(spec, initial) ? initial : "mri");
-  if (Object.hasOwn(spec, initial)) $("cohorts").scrollIntoView();
+  if (!reportToken && Object.hasOwn(spec, initial))
+    $("cohorts").scrollIntoView();
   else $("brief").value = "";
-  const token = new URLSearchParams(location.search).get("report");
-  if (token) {
-    try {
-      const r = await (
-        await fetch("/api/report/" + encodeURIComponent(token))
-      ).json();
-      if (r.paid && r.report) {
-        $("payment").textContent = "Test order verified. ";
-        const b = element("button", "Download purchased report");
-        b.onclick = () => download(r.report, "coverage-report.json");
-        $("payment").append(b);
-        if (r.report.sample_check) {
-          const receipt = element("section");
-          receipt.className = "paid-proof";
-          showReceipt(receipt, r.report.sample_check);
-          $("payment").after(receipt);
-        }
-      } else if (r.paid)
-        $("payment").textContent =
-          "Test order verified · " + r.status + ". Refresh to check delivery.";
-      else
-        $("payment").textContent =
-          r.error || "Awaiting verified test payment. Refresh to check again.";
-    } catch {
-      $("payment").textContent = "Could not verify this order.";
-    }
-  }
 }
+const reportToken = new URLSearchParams(location.search).get("report");
+if (reportToken) openDelivery(reportToken);
 init().catch(() =>
   notice(
     "The saved collection manifest could not be loaded. Reload the local workbench.",

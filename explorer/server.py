@@ -481,12 +481,14 @@ class Handler(SimpleHTTPRequestHandler):
             if not row:
                 return self.reply(404, {"error": "Unknown report."})
             try:
+                expired = False
                 if not row[2] and row[1]:
                     checkout = request_json(
                         "https://test-api.creem.io/v1/checkouts?"
                         + urllib.parse.urlencode({"checkout_id": row[1]}),
                         {"x-api-key": credential("CREEM_TEST_API_KEY")},
                     )
+                    expired = checkout.get("status") == "expired"
                     fulfill(checkout)
                 with connect() as db:
                     paid = db.execute(
@@ -513,6 +515,8 @@ class Handler(SimpleHTTPRequestHandler):
                         if exhausted
                         else "checking publisher"
                         if paid
+                        else "expired"
+                        if expired
                         else "awaiting payment",
                     },
                 )

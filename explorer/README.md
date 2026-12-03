@@ -22,7 +22,7 @@ Choose software 5.6.1.1 in the cohort explorer, then switch between releases 1.0
 
 Each NOAA row pairs one six-minute prediction with one water-level observation from The Battery on 1 June 2022. All timestamps use UTC, and all heights use metres relative to MLLW. The retinal, ECG and wind collections expose their own source links and row definitions.
 
-Custom briefs require Anthropic access. Keenable supplies live discovery and publisher evidence. The Creem product is a US$5 sandbox example. A scoped test API key enables order-specific checkout and return-page verification. A test webhook secret enables signed callbacks where reachable. Local replay uses an isolated database and an ephemeral signature, and calls the real publisher lookup. Run it with `python3 explorer/verify_delivery.py`.
+Custom briefs require Anthropic access. Keenable supplies live discovery and publisher evidence. The Creem product is a US$5 sandbox example. A scoped test API key enables order-specific checkout and return-page verification. A test webhook secret enables signed callbacks where reachable. After checkout, the return page displays payment status and checks automatically for the report. When ready, it shows the selected collection, matching count, publisher evidence, and questions for the data provider. The same link reopens the report and its downloadable manifest. Local replay uses an isolated database and an ephemeral signature, and calls the real publisher lookup. Run it with `python3 explorer/verify_delivery.py`.
 
 To rebuild the display assets from the pinned public images, use `python3 explorer/prepare_volume.py` with NumPy and SciPy installed.
 
