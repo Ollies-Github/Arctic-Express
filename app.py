@@ -29,6 +29,8 @@ ASSETS = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/front-page.css": ("front-page.css", "text/css; charset=utf-8"),
     "/front-page.js": ("front-page.js", "text/javascript; charset=utf-8"),
+    "/mcp-architecture": ("../dataset-lab/public/mcp-architecture.html", "text/html; charset=utf-8"),
+    "/mcp-architecture.css": ("../dataset-lab/public/mcp-architecture.css", "text/css; charset=utf-8"),
     "/tide-print.mjs": ("tide-print.mjs", "text/javascript; charset=utf-8"),
     "/tide-print.webp": ("tide-print.webp", "image/webp"),
     "/tide-sample.json": ("tide-sample.json", "application/json"),
@@ -244,6 +246,11 @@ class Workspace(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path in {"/integrations", "/integrations/"}:
+            self.send_response(302)
+            self.send_header("Location", "/console?connect=mcp")
+            self.end_headers()
+            return
         if path == "/integrations/SKILL.md":
             body = mcp_skill_text().encode("utf-8")
             self.send_response(200)

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f0">
+  <title>MCP architecture · Derive</title>
+  <meta name="description" content="Follow a Codex request through Derive’s private dataset tools, from source records to a reproducible edition.">
+  <link rel="stylesheet" href="/mcp-architecture.css">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="Derive home"><i aria-hidden="true"></i>Derive</a>
+    <nav aria-label="Site navigation"><a href="/integrations">MCP setup</a></nav>
+  </header>
+  <main>
+    <header class="intro">
+      <h1>MCP architecture</h1>
+      <p>How a request in Codex becomes a dataset you can trace back to its sources.</p>
+    </header>
+    <figure class="map" aria-label="Derive MCP request and response flow">
+      <ol class="request" aria-label="Request path">
+        <li><span class="symbol client" aria-hidden="true"></span><h2>Codex</h2><p>The connected plugin sends a request on your behalf.</p></li>
+        <li><span class="symbol gate" aria-hidden="true"></span><h2>ChatGPT Sites</h2><p>Checks your identity and permission to use this private lab.</p></li>
+        <li><span class="symbol endpoint" aria-hidden="true"></span><h2>MCP server</h2><p><code>POST /mcp</code> lists tools or checks the inputs for a tool call.</p></li>
+      </ol>
+      <div class="fork" aria-hidden="true"><i></i></div>
+      <div class="lanes">
+        <section class="lane inspect" aria-labelledby="inspect">
+          <h2 id="inspect">Inspect a dataset</h2>
+          <p>Read the lab’s publisher snapshots to find a collection, check its dates and labels, or preview a retinal image.</p>
+          <ul class="tools" aria-label="Inspection tools">
+            <li><code>list_datasets</code></li><li><code>get_dataset_card</code></li>
+            <li><code>check_dataset_coverage</code></li><li><code>list_retinal_previews</code></li>
+          </ul>
+        </section>
+        <section class="lane build" aria-labelledby="build">
+          <h2 id="build">Build an edition</h2>
+          <p>Use a county, rail or fMRI preset, or supply two CSVs and a shared key. The website’s builder uses the same join logic.</p>
+          <ul class="tools" aria-label="Edition tools">
+            <li><code>build_dataset</code></li><li><code>join_csv_sources</code></li>
+          </ul>
+        </section>
+      </div>
+      <div class="merge" aria-hidden="true"></div>
+      <section class="result" aria-labelledby="response">
+        <h2 id="response">Back in Codex</h2>
+        <p>Inspect a result with its sources. A build also returns a page of rows and a SHA-256 fingerprint for the full edition.</p>
+      </section>
+    </figure>
+    <details class="example">
+      <summary>See a real join from MoMA’s collection</summary>
+      <div class="example-body">
+        <p>Five artwork records matched five artist records on <code>ConstituentID</code>. For example, ID <code>6953</code> matched <cite>Parc de la Villette project, Paris, France</cite> to <strong>Zaha Hadid</strong>.</p>
+        <p class="sources">Publisher files · <a href="https://github.com/MuseumofModernArt/collection/blob/ab2baa0f940b1df1251395eb4c2c70aaf8073af1/Artworks.csv">Artworks</a> · <a href="https://github.com/MuseumofModernArt/collection/blob/ab2baa0f940b1df1251395eb4c2c70aaf8073af1/Artists.csv">Artists</a></p>
+        <p class="hash">Edition SHA-256 <code>696a85783717733585a0f32eb1a452c16dc36ec188abce8c28695aa6447d7c0d</code></p>
+      </div>
+    </details>
+  </main>
+</body>
+</html>

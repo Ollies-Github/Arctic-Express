@@ -1,5 +1,7 @@
 # How a dataset reaches Codex
 
+[Open the hosted MCP architecture diagram](https://arctic-dataset-lab.arnz.chatgpt.site/mcp-architecture)
+
 The hosted Arctic Dataset Lab exposes six read-only tools. A client can inspect a published collection or supply two small CSV tables from any subject area. Each join returns evidence for its rows and a fingerprint for the complete edition.
 
 ```mermaid

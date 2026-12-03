@@ -105,8 +105,7 @@
   border-color: #3e6152;
   background: #e4ecdf;
 }
-.integrationDownload span,
-.integrationSetupJump span {
+.integrationDownload span {
   font-size: 1.1em;
 }
 
@@ -297,4 +296,4 @@
   }
 }
 
-.integrationDiagramLink { margin-top: 20px; font-size: .94rem; }
+.integrationGuideLinks { display: flex; flex-wrap: wrap; gap: .55rem 1.15rem; }

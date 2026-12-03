@@ -1,0 +1,117 @@
+@font-face {
+  font-family: Geist;
+  src: url("/fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --paper: #f7f6f0;
+  --ink: #1c2030;
+  --muted: #505568;
+  --wire: #6b7395;
+  --blue: #3244a7;
+  --rule: #cecfc7;
+  font: 100%/1.5 Geist, system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--blue); text-underline-offset: .2em; }
+:is(a, summary):focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; }
+.masthead, main { width: min(100% - 3rem, 66rem); margin: auto; }
+.masthead {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 4.5rem; border-bottom: 1px solid var(--rule);
+}
+.masthead a { font-weight: 570; }
+.brand { display: inline-flex; align-items: center; gap: .45rem; color: var(--ink); text-decoration: none; font-size: 1.55rem; letter-spacing: -.075em; }
+.brand i {
+  width: 1.55rem; height: 1.55rem; background: currentColor;
+  clip-path: polygon(0 100%, 48% 0, 68% 0, 21% 100%, 30% 100%, 76% 4%, 86% 20%, 48% 100%, 57% 100%, 92% 29%, 100% 48%, 75% 100%);
+}
+.intro { padding: clamp(2rem, 5vw, 3.8rem) 0 1.65rem; }
+h1, h2, p, figure, ul, ol { margin: 0; }
+h1 { font-size: clamp(2.35rem, 6vw, 4.45rem); line-height: 1; letter-spacing: -.065em; font-weight: 570; }
+.intro p { color: var(--muted); margin-top: .8rem; font-size: clamp(1rem, 1.6vw, 1.18rem); }
+.map {
+  padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--rule); border-radius: 1rem;
+  background-color: #fbfaf6;
+  background-image: radial-gradient(#cacbc3 .7px, transparent .85px);
+  background-size: 12px 12px;
+}
+.map h2 { font-size: 1.17rem; line-height: 1.2; letter-spacing: -.025em; font-weight: 630; }
+.map p { margin-top: .44rem; line-height: 1.46; }
+code { font: .9em/1.45 "Geist Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.request {
+  --gap: clamp(1.25rem, 3.4vw, 2.4rem);
+  padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--gap);
+}
+.request li, .lane { position: relative; border: 1px solid var(--rule); border-radius: .65rem; background: #fffefa; padding: 1.1rem 1.2rem; }
+.request li:not(:last-child)::after {
+  content: ""; position: absolute; left: calc(100% + 1px); top: 50%; width: var(--gap); height: 9px;
+  transform: translateY(-50%); background: var(--wire);
+  clip-path: polygon(0 43%, calc(100% - 6px) 43%, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, calc(100% - 6px) 57%, 0 57%);
+}
+.symbol { display: inline-block; height: .75rem; width: .75rem; border: 2px solid var(--blue); margin: 0 .4rem .06rem 0; }
+.symbol + h2 { display: inline; }
+.client { border-radius: 50%; }
+.gate { transform: rotate(45deg) scale(.83); }
+.endpoint { border-radius: 2px; background: #dce1ff; }
+.fork, .merge { position: relative; height: 2.35rem; }
+.fork::before, .merge::before, .fork i, .merge::after { content: ""; position: absolute; }
+.fork::before { left: 25%; right: 16.66%; top: 50%; border-top: 1.5px solid var(--wire); }
+.fork::after { content: ""; position: absolute; left: 25%; right: 25%; top: 50%; bottom: 0; border-inline: 1.5px solid var(--wire); }
+.fork i { left: 83.34%; top: 0; height: 50%; border-left: 1.5px solid var(--wire); }
+.lanes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.35rem; }
+.lane { border-top: 3px solid var(--blue); padding: 1.1rem 1.25rem 1.2rem; }
+.lane.build { border-top-color: #a25a39; }
+.tools { padding: 0; margin-top: .8rem; display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; }
+.tools li { border-radius: .25rem; padding: .08rem .4rem; background: #ebeef9; color: #293778; }
+.build .tools li { background: #f8ece0; color: #743d29; }
+.tools code { font-size: .82rem; }
+.merge::before { left: 25%; right: 25%; top: 0; height: 50%; border: 1.5px solid var(--wire); border-top: 0; }
+.merge::after { left: 50%; top: 50%; bottom: 0; border-left: 1.5px solid var(--wire); }
+.result { width: min(100%, 37rem); margin: auto; padding: 1rem 1.3rem; background: #252e52; border-radius: .65rem; color: #fff; }
+.result p { color: #e6e9f6; }
+.example { margin: 1.15rem 0 3rem; padding: .95rem 0; border-block: 1px solid var(--rule); }
+summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.example-body { max-width: 46rem; margin-top: .75rem; }
+.sources, .hash { margin-top: .65rem; color: var(--muted); font-size: .9rem; }
+.hash code { display: inline-block; max-width: 100%; }
+@media (max-width: 42rem) {
+  .masthead, main { width: calc(100% - 2rem); }
+  .masthead { min-height: 3.75rem; }
+  .request { grid-template-columns: 1fr; gap: 1.25rem; }
+  .request li, .lane { padding: .85rem 1rem; }
+  .request li:not(:last-child)::after {
+    left: 50%; top: calc(100% + 1px); width: 9px; height: 1.25rem; transform: translateX(-50%);
+    clip-path: polygon(43% 0,57% 0,57% calc(100% - 6px),100% calc(100% - 6px),50% 100%,0 calc(100% - 6px),43% calc(100% - 6px));
+  }
+  .fork { height: 1.3rem; }
+  .fork::before, .fork::after, .merge::after { display: none; }
+  .fork i { left: .65rem; height: 100%; }
+  .lanes { display: grid; grid-template-columns: 1fr; gap: .8rem; margin-left: .65rem; padding-left: 1rem; border-left: 1.5px solid var(--wire); }
+  .lane::before { content: ""; position: absolute; left: calc(-1rem - 2px); width: 1rem; top: 1.6rem; border-top: 1.5px solid var(--wire); }
+  .merge { height: 1.45rem; }
+  .merge::before { left: .65rem; right: 50%; height: 100%; border: 0; border-left: 1.5px solid var(--wire); }
+  .result { width: 100%; }
+}
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  :root { font-size: 11pt; }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .masthead, main { width: 100%; }
+  .masthead { min-height: 2.5rem; }
+  .masthead nav, .example { display: none; }
+  .intro { padding: 1.15rem 0; }
+  h1 { font-size: 2.6rem; }
+  .map { break-inside: avoid; padding: 1.1rem; }
+}

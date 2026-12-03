@@ -37,9 +37,10 @@ export default function Page() {
               publishers in a Codex chat.
             </p>
             <CopyArcticSkill text={arcticAgentSkill} />
-            <a className="integrationSetupJump" href="#connect-steps">
-              Connection steps <span aria-hidden="true">↓</span>
-            </a>
+            <div className="integrationGuideLinks">
+              <a className="integrationSetupJump" href="#connect-steps">Connection steps</a>
+              <a className="integrationSetupJump" href="/mcp-architecture">MCP architecture diagram</a>
+            </div>
           </div>
           <div className="integrationExample" id="mcp-example">
             <IntegrationWorkbench />
@@ -96,9 +97,6 @@ export default function Page() {
               MCP endpoint <code>https://arctic-dataset-lab.arnz.chatgpt.site/mcp</code>
             </p>
           </details>
-          <p className="integrationDiagramLink">
-            <a href="https://github.com/Ollies-Github/Arctic-Express/blob/codex/arnav-arctic-lab-redesign/dataset-lab/docs/mcp-architecture.md">View the MCP architecture diagram on GitHub</a>
-          </p>
         </section>
       </div>
     </main>
